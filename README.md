@@ -158,10 +158,11 @@ The "Galop 1" button (top right), or the table in the club house, opens the trai
 
 Two to four players can share the same yard, each on their own computer.
 
-- One player clicks **À deux** (top right), then **Créer une partie**, and gets a four-letter code.
-- The others click **À deux**, **Rejoindre une partie**, and type the code.
+- One player clicks **Amis** (top right), then **Créer une partie**, and gets a four-letter code.
+- The others click **Amis**, **Rejoindre une partie**, and type the code.
 
-You see each other's horse and rider: gaits, jumps, getting on and off, leading and walking on foot, with a name above each friend.
+You see each other's horse and rider: gaits, jumps, getting on and off, leading and walking on foot, with a tag above each friend giving the rider and the animal ("Nanou · Onyx"), so you can tell friends apart.
+The player who created the game is the meeting point: if they leave, the game ends for everyone.
 Everything else stays personal: each player keeps their own stable horses, ponies, care, courses and Galop 1 progress, and
 players pass through each other.
 

@@ -2948,7 +2948,8 @@ addEventListener('keydown', dismissStart, { once: true });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 
 // camera orbit
-let camYawOff = 0, camPitch = 0.22, camDist = 6.5, dragging = false, lastX = 0, lastY = 0, lastDrag = -10;
+const CAM_PITCH = 0.22;
+let camYawOff = 0, camPitch = CAM_PITCH, camDist = 6.5, dragging = false, lastX = 0, lastY = 0, lastDrag = -10;
 renderer.domElement.addEventListener('pointerdown', (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; renderer.domElement.setPointerCapture(e.pointerId); initAudio(); });
 renderer.domElement.addEventListener('pointerup', () => { dragging = false; });
 renderer.domElement.addEventListener('pointermove', (e) => {
@@ -3513,7 +3514,7 @@ const camState = { yaw: 0, pos: new V3(0, 2.5, -7), look: new V3() };
 const _ct = new V3(), _cw = new V3(), _cf = new V3();       // reused every frame
 function updateCamera(dt, time) {
   const F = camFocus();
-  if (!dragging && time - lastDrag > 2.5 && Math.abs(F.speed) > 0.3) camYawOff = damp(camYawOff, 0, 0.8, dt);
+  if (!dragging && time - lastDrag > 2.5 && Math.abs(F.speed) > 0.3) { camYawOff = damp(camYawOff, 0, 0.8, dt); camPitch = damp(camPitch, CAM_PITCH, 0.8, dt); }
   let d = F.yaw + camYawOff - camState.yaw;
   d = Math.atan2(Math.sin(d), Math.cos(d));
   camState.yaw += d * (1 - Math.exp(-(dragging ? 20 : 3) * dt));
@@ -4357,7 +4358,7 @@ window.__perf = {
 
 // debug hooks
 let simT = 1000;
-window.__horse = { SEESAW, SLALOM, TRAIL, get st() { return st; }, get player() { return player; }, horses, switchToHorse, actionE, letGo, setPerson, haySpots, walls, spacePress, spaceRelease, setCourse, groundH, setEnv, get wx() { return { auto: wxAuto, timer: wxTimer, idx: wxIdx, rate: envRate }; }, setWeatherAuto, pickWeather, herd, birds, setGait, startJump, fences, colliders, resetCourse, score, step: (n, dt = 1 / 60) => { for (let i = 0; i < n; i++) { simT += dt; stepWorld(dt, simT); } renderer.render(scene, camera); }, camera, scene, get H() { return H; }, setCam: (yawOff, pitch, dist) => { camYawOff = yawOff; camPitch = pitch; camDist = dist; lastDrag = 1e9; } };
+window.__horse = { SEESAW, SLALOM, TRAIL, get st() { return st; }, get player() { return player; }, horses, switchToHorse, actionE, letGo, setPerson, haySpots, walls, spacePress, spaceRelease, setCourse, groundH, setEnv, get wx() { return { auto: wxAuto, timer: wxTimer, idx: wxIdx, rate: envRate }; }, setWeatherAuto, pickWeather, herd, birds, setGait, startJump, fences, colliders, resetCourse, score, step: (n, dt = 1 / 60) => { for (let i = 0; i < n; i++) { simT += dt; stepWorld(dt, simT); } renderer.render(scene, camera); }, camera, scene, get H() { return H; }, get cam() { return { yawOff: camYawOff, pitch: camPitch, dist: camDist }; }, dragCam: (dx, dy) => { camYawOff -= dx * 0.006; camPitch = clamp(camPitch + dy * 0.004, -0.05, 1.2); lastDrag = simT; }, setCam: (yawOff, pitch, dist) => { camYawOff = yawOff; camPitch = pitch; camDist = dist; lastDrag = 1e9; } };
 </script>
 </body>
 </html>

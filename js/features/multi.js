@@ -33,14 +33,14 @@ export function init(SU) {
   const ghosts = new Map();           // id -> ghost
   const _v = new THREE.Vector3();
   function nameSprite(text) {
-    const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+    const c = document.createElement('canvas'); c.width = 384; c.height = 64;
     const g = c.getContext('2d'); g.font = '600 34px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    const w = Math.min(244, g.measureText(text).width + 36);
-    g.fillStyle = 'rgba(20,22,18,0.6)'; g.beginPath(); g.roundRect(128 - w / 2, 8, w, 48, 16); g.fill();
-    g.fillStyle = '#fff'; g.fillText(text, 128, 33, 220);
+    const w = Math.min(372, g.measureText(text).width + 36);
+    g.fillStyle = 'rgba(20,22,18,0.6)'; g.beginPath(); g.roundRect(192 - w / 2, 8, w, 48, 16); g.fill();
+    g.fillStyle = '#fff'; g.fillText(text, 192, 33, 348);
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, transparent: true }));
-    sp.scale.set(1.5, 0.375, 1); sp.renderOrder = 5;
+    sp.scale.set(2.25, 0.375, 1); sp.renderOrder = 5;
     return sp;
   }
   function makeGhost(id) {
@@ -71,9 +71,14 @@ export function init(SU) {
     if (old) { detach(G); scene.remove(old.group); old.mats.forEach(m => m.dispose()); old.group.traverse(o => o.geometry?.dispose()); }
     const look = SU.PERSONS[pi] ?? SU.PERSONS[0];
     G.P = SU.buildPerson(look); G.P.mode = 'free'; scene.add(G.P.group); G.pi = pi;
-    if (G.label) { scene.remove(G.label); G.label.material.map.dispose(); G.label.material.dispose(); }
-    const first = !G.name; G.name = look.name; G.label = nameSprite(look.name); scene.add(G.label);
+    const first = !G.name; G.name = look.name;
     if (first) { SU.toast(`${look.name} est là ! Vous êtes ensemble.`, 'good'); refresh(); }
+  }
+  // with only two riders to choose from, several friends often look the same: the tag also names the animal they are with
+  function relabel(G) {
+    const tag = `${G.name} · ${SU.horses[G.hi]?.name ?? ''}`; if (tag === G.tag) return;
+    if (G.label) { scene.remove(G.label); G.label.material.map.dispose(); G.label.material.dispose(); }
+    G.tag = tag; G.label = nameSprite(tag); scene.add(G.label); refresh();
   }
   function setMode(G, want) {
     const P = G.P, R = G.R, cur = P.mode, on = P.horse === R;
@@ -93,7 +98,7 @@ export function init(SU) {
     if (G.label) { scene.remove(G.label); G.label.material.map.dispose(); G.label.material.dispose(); }
     for (const e of G.rigs.values()) e.R.root.visible = false;      // rigs are kept (batched meshes are cheap to keep, costly to rebuild)
     spare.push(...[...G.rigs].map(([hi, e]) => ({ hi, e })));
-    if (!quiet && G.name) SU.toast(`${G.name} a quitté la partie.`, 'info');
+    if (!quiet && G.name) SU.toast(`${G.tag ?? G.name} a quitté la partie.`, 'info');
     refresh();
   }
   const spare = [];                    // rigs of friends who left, reused by the next one
@@ -130,7 +135,7 @@ export function init(SU) {
     const alt = fb == null ? null : fa == null || u >= 1 ? fb : lerp(fa, fb, u);        // height in the air, or null on the ground
 
     if (G.hi !== cur[0] && !G.rigs.has(cur[0])) adopt(G, cur[0]);
-    setHorse(G, cur[0]); setPerson(G, cur[1]);
+    setHorse(G, cur[0]); setPerson(G, cur[1]); relabel(G);
     const R = G.R, s = G.s, P = G.P, want = MODES[cur[2]] ?? 'free';
     setMode(G, want);
 
@@ -203,7 +208,7 @@ export function init(SU) {
   }
   const newCode = () => Array.from({ length: 4 }, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join('');
   function refresh() {
-    btn.textContent = status === 'on' || status === 'waiting' ? `À deux · ${code}${ghosts.size ? ` (${ghosts.size + 1})` : ''}` : 'À deux';
+    btn.textContent = status === 'on' || status === 'waiting' ? `Amis · ${code}${ghosts.size ? ` (${ghosts.size + 1})` : ''}` : 'Amis';
     btn.classList.toggle('on', status === 'on');
     for (const f of listeners) f();
   }
@@ -325,12 +330,12 @@ export function init(SU) {
 
   function openPanel() {
     const { el } = SU.ui;
-    const P = SU.ui.panel({ title: 'Jouer à deux', pause: false, onClose: () => listeners.delete(draw) });
+    const P = SU.ui.panel({ title: 'Jouer avec des amis', pause: false, onClose: () => listeners.delete(draw) });
     let view = 'auto', err = '';
     const btnEl = (label, primary, action) => { const b = el('button', 'su-btn' + (primary ? ' primary' : ''), `<span><b>${label}</b></span>`); b.addEventListener('click', action); return b; };
     function draw() {
       const B = P.body; B.textContent = '';
-      const who = [...ghosts.values()].map(g => g.name).filter(Boolean);
+      const who = [...ghosts.values()].map(g => g.tag ?? g.name).filter(Boolean);
       if (status === 'off' && view === 'join') {
         B.append(el('div', null, 'Tape le code de ton ami·e :'));
         const inp = el('input', 'su-codeIn'); inp.maxLength = 4; inp.autocapitalize = 'characters'; inp.autocomplete = 'off'; inp.spellcheck = false; inp.setAttribute('aria-label', 'Code de la partie');
@@ -343,7 +348,7 @@ export function init(SU) {
         B.lastChild.style.marginTop = '8px';
         setTimeout(() => inp.focus(), 0);
       } else if (status === 'off') {
-        B.append(el('div', 'su-note', 'Deux ordinateurs, la même écurie : vous vous voyez monter, marcher et sauter.<br>Chacun garde ses chevaux, ses soins et ses exercices.'));
+        B.append(el('div', 'su-note', 'De deux à quatre ordinateurs, la même écurie : vous vous voyez monter, marcher et sauter.<br>Chacun garde ses chevaux, ses soins et ses exercices.'));
         if (err) B.append(el('div', 'su-err', err));
         const m = el('div', 'su-menu');
         m.append(btnEl('Créer une partie', true, () => { err = ''; host().catch((e) => { err = e.message; draw(); }); }),
@@ -352,8 +357,8 @@ export function init(SU) {
       } else if (status === 'opening' || status === 'joining') {
         B.append(el('div', 'su-note', status === 'joining' ? `Je cherche la partie ${code}…` : 'Je prépare la partie…'));
       } else {
-        if (role === 'host') B.append(el('div', 'su-note', 'Donne ce code à ton ami·e :'), el('div', 'su-code', code));
-        B.append(el('div', 'su-note', who.length ? `Avec toi : <b>${who.join(', ')}</b>` : role === 'host' ? 'J’attends ton ami·e…<br>Tu peux fermer cette fenêtre et jouer en attendant.' : 'Tu es dans la partie.'));
+        if (role === 'host') B.append(el('div', 'su-note', 'Donne ce code à tes ami·es (jusqu’à trois) :'), el('div', 'su-code', code));
+        B.append(el('div', 'su-note', who.length ? `Avec toi : <b>${who.join(', ')}</b>` : role === 'host' ? 'J’attends tes ami·es…<br>Tu peux fermer cette fenêtre et jouer en attendant.' : 'Tu es dans la partie.'));
         if (SU.features.chrono?.open) B.append(btnEl('⏱ Parcours chrono', true, () => { P.close(); SU.features.chrono.open(); }));
         B.append(btnEl('Quitter la partie', false, () => { leave(); view = 'auto'; }));
         B.lastChild.style.marginTop = '8px';
@@ -361,7 +366,7 @@ export function init(SU) {
     }
     listeners.add(draw); draw();
   }
-  const btn = SU.ui.topButton('À deux', 'Jouer à deux sur le même réseau', openPanel);
+  const btn = SU.ui.topButton('Amis', 'Jouer avec des amis (jusqu’à quatre) sur le même réseau', openPanel);
 
   SU.features.multi = { host, join, leave, open: openPanel, get status() { return status; }, get code() { return code; }, get role() { return role; }, ghosts,
     send: sendGame, onGame: (f) => { gameL.add(f); }, get myId() { return myId(); }, ids: () => role === 'host' ? ['host', ...guests.keys()] : [myId()],

@@ -14,7 +14,7 @@ export function init(SU) {
   const names = new Map();             // a friend who has left keeps their name on the board
   const nameOf = (id) => {
     if (id === me() || id === race?.me) return SU.player?.look?.name ?? 'Toi';
-    const n = multi?.ghosts.get(id)?.name; if (n) names.set(id, n);
+    const g = multi?.ghosts.get(id), n = g?.tag ?? g?.name; if (n) names.set(id, n);
     return names.get(id) ?? 'Ami·e';
   };
   const secs = (t) => t.toFixed(1).replace('.', ',') + ' s';
