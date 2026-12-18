@@ -83,13 +83,32 @@ export function init(SU) {
   }
 
   // ---- speech: say(text) reads French aloud (browser speech synthesis); silent when the game is muted
-  let voice = null;
-  const pickVoice = () => { const vs = speechSynthesis.getVoices(); voice = vs.find(v => v.lang === 'fr-FR') ?? vs.find(v => v.lang.startsWith('fr')) ?? null; };
+  // The browser offers several French voices of very different quality, and the first one is often the most robotic.
+  // voiceScore ranks them: the natural-sounding ones first, the old novelty voices last.
+  let voice = null, voiceGood = false;
+  const NICE = /natural|neural|premium|enhanced|am[ée]lior|siri/i, NOVELTY = /^(eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley)\b/i;
+  const WARM = /^(thomas|audrey|aur[ée]lie|marie|am[ée]lie|denise|[ée]lo[iï]se|vivienne|hortense|julie|chantal)\b|^microsoft (denise|[ée]lo[iï]se|vivienne|hortense|julie)/i;
+  function voiceScore(v) {
+    const lang = (v.lang || '').replace('_', '-').toLowerCase();
+    if (!lang.startsWith('fr')) return -1;
+    let n = lang === 'fr-fr' ? 30 : 10;
+    if (NICE.test(v.name)) n += 50; else if (/^google/i.test(v.name)) n += 25;
+    if (NOVELTY.test(v.name)) n -= 60;
+    if (WARM.test(v.name)) n += 8;
+    return n;
+  }
+  const pickVoice = () => {
+    let best = null, top = -1;
+    for (const v of speechSynthesis.getVoices()) { const n = voiceScore(v); if (n > top) { top = n; best = v; } }
+    voice = best; voiceGood = top >= 50;
+  };
   if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.addEventListener?.('voiceschanged', pickVoice); }
-  function say(text, { rate = 0.95, pitch = 1.05, interrupt = true } = {}) {
+  function say(text, { rate = 0.95, pitch, interrupt = true } = {}) {
     if (!('speechSynthesis' in window) || SU.audio.muted) return false;
     if (interrupt) speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text); u.lang = 'fr-FR'; if (voice) u.voice = voice; u.rate = rate; u.pitch = pitch;
+    if (!voice) pickVoice();
+    // a natural voice sounds best left at its own pitch; the plain ones are a little friendlier raised a touch
+    const u = new SpeechSynthesisUtterance(text); u.lang = voice?.lang || 'fr-FR'; if (voice) u.voice = voice; u.rate = rate; u.pitch = pitch ?? (voiceGood ? 1 : 1.05);
     speechSynthesis.speak(u); return true;
   }
 
