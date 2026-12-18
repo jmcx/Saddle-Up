@@ -20,12 +20,13 @@ export function init(SU) {
   const nowS = () => performance.now() / 1000;
 
   // ------------------------------------------------------------------ what I send: one small array, 15 times a second
-  // [horse, person, mode, hx, hz, hyaw, hspeed, jumpHeight, rearing, px, pz, pyaw, pspeed, my clock]
+  // [horse, person, mode, hx, hz, hyaw, hspeed, jumpHeight, rearing, px, pz, pyaw, pspeed, my clock, flying]
+  // flying: 0 on the ground, else the height of a winged animal in the air + 1000 (older versions simply ignore it)
   function snapshot() {
     const P = SU.player, s = SU.st, h = SU.horse; if (!P || !s || !h) return null;
     return [h.i, Math.max(0, SU.PERSONS.indexOf(P.look)), MODES.indexOf(P.mode),
       r2(s.x), r2(s.z), r3(s.yaw), r2(s.speed), s.jump && !s.jump.fall && s.jump.state !== 'land' ? r2(s.jump.h) : 0, s.rear ? 1 : 0,
-      r2(P.x), r2(P.z), r3(P.yaw), r2(P.speed), r3(nowS())];
+      r2(P.x), r2(P.z), r3(P.yaw), r2(P.speed), r3(nowS()), s.fly ? r2(s.rootY) + 1000 : 0];
   }
 
   // ------------------------------------------------------------------ the friends I see
@@ -125,6 +126,8 @@ export function init(SU) {
     for (let i = 0; i < 13; i++) cur[i] = u >= 1 ? B[i] : (i === 5 || i === 11) ? angLerp(A[i], B[i], u) : (i >= 3 && i !== 7 && i !== 8) ? lerp(A[i], B[i], u) : A[i];
     const late = clamp(t - b.at, 0, 0.25);                                              // nothing newer yet: carry on a little way
     if (late > 0 && k === n - 1) { cur[3] += Math.sin(cur[5]) * cur[6] * late; cur[4] += Math.cos(cur[5]) * cur[6] * late; }
+    const fa = A[14] > 500 ? A[14] - 1000 : null, fb = B[14] > 500 ? B[14] - 1000 : null;
+    const alt = fb == null ? null : fa == null || u >= 1 ? fb : lerp(fa, fb, u);        // height in the air, or null on the ground
 
     if (G.hi !== cur[0] && !G.rigs.has(cur[0])) adopt(G, cur[0]);
     setHorse(G, cur[0]); setPerson(G, cur[1]);
@@ -133,7 +136,13 @@ export function init(SU) {
 
     // the horse: put it where its rider says it is and let the ordinary rig animate the gait at that speed
     const yawRate = dt > 0 && !G.snap ? Math.atan2(Math.sin(cur[5] - s.yaw), Math.cos(cur[5] - s.yaw)) / dt : 0;
-    if (G.snap || jumped) { s.rootY = SU.world.groundH(cur[3], cur[4]); s.jump = null; s.rear = null; s.prevX = cur[3]; s.prevZ = cur[4]; G.snap = false; }
+    if (G.snap || jumped) { s.rootY = SU.world.groundH(cur[3], cur[4]); s.jump = null; s.fly = null; s.rear = null; s.prevX = cur[3]; s.prevZ = cur[4]; G.snap = false; }
+    // flying: the rig is held at the height its rider sends, and its wings beat as fast as it climbs
+    if (alt != null) {
+      s.fly ??= { vy: 0, t: 0, ext: true }; s.jump = null;
+      if (dt > 0) s.fly.vy = lerp(s.fly.vy, clamp((alt - s.rootY) / dt, -6, 6), Math.min(1, dt * 5));
+      s.rootY = alt;
+    } else if (s.fly) { s.fly = null; s.rootY = SU.world.groundH(cur[3], cur[4]); }
     s.x = cur[3]; s.z = cur[4]; s.yaw = cur[5]; s.speed = cur[6];
     if (cur[7] > 0 && !G.lastJ && !s.jump) s.jump = { state: 'prep', t: 0, y: 0, vy: 0, T: 1, h: cur[7] };
     G.lastJ = cur[7];

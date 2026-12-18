@@ -2,7 +2,7 @@
 
 A 3D horse-riding and show-jumping game in a single HTML file, built with [three.js](https://threejs.org/).
 
-Ride one of five mounts around a ten-fence show-jumping arena or a smaller pony arena, then head out over rolling hills to a cross-country course with a bank and a water jump. Time your jumps to go clear: run into a fence, rock or tree and your horse stops dead.
+Ride one of seven animals (five horses and ponies, a giraffe and a unicorn that flies) around a ten-fence show-jumping arena or a smaller pony arena, then head out over rolling hills to a cross-country course with a bank and a water jump. Time your jumps to go clear: run into a fence, rock or tree and your horse stops dead.
 
 Back at the yard, a French *ferme équestre*, you look after your horse, ride school figures in the manège, turn horses out to the pré, and revise for the **Galop 1** (the first French riding exam). The yard, the care activities and the Galop 1 trainer are in French.
 
@@ -27,16 +27,16 @@ Then go to http://localhost:8765.
 | ↑ / ↓ | Riding: change gait: rein back, halt, walk, trot, gallop (↓ at a halt steps backwards) |
 | ← / → | Riding: steer |
 | Arrow keys on foot | Hold ↑ to walk forward (tap ↑ twice to run), hold ↓ to step back, ← → turn on the spot |
-| Space | Jump |
+| Space | Jump. On the unicorn: hold to fly up, let go to glide down |
 | E | Get off and lead your horse on foot, get back on, or take the lead of the horse you're standing by (works on the move: the horse pulls up) |
 | Q | Let go of the lead and leave the horse where it stands |
 | F | Do what the prompt at the bottom of the screen says (look after a horse, tighten the girth, choose a figure, sit down and revise…). You can also tap the prompt |
 | P | Switch rider: Mélienette or Nanou |
-| 1–5 | Fetch one of the five horses straight away (the one you had goes back to its box) |
+| Tab / Shift+Tab | Next / previous animal: it comes straight to you, and the one you had goes back home. The keys 1–7 pick one directly |
 | T | Time of day: dawn, day, golden hour, dusk |
 | Y | Pick the weather: clear, cloudy, rain, fog (switches to manual weather) |
 | U | Auto weather on/off |
-| C | Change course: show-jumping arena, pony arena, cross-country, stable yard, trail course |
+| C | Change course: show-jumping arena, pony arena, cross-country, stable yard, trail course, sky course |
 | R | Reset the course and score |
 | M | Sound on/off |
 | Drag / scroll | Orbit and zoom the camera |
@@ -45,7 +45,8 @@ On phones and tablets, on-screen buttons appear for steering, gait and jumping. 
 
 ## Horses and riders
 
-There are five horses you can ride. Each one lives in its own box in the stable, with its name on the box:
+There are seven animals you can ride. The first five each live in their own box in the stable, with their name on the box.
+The giraffe is too tall for a box and the unicorn needs room for its wings: they graze on either side of the drive, just outside the yard's gateway.
 
 | # | Name | Breed | Type |
 |---|---|---|---|
@@ -54,6 +55,11 @@ There are five horses you can ride. Each one lives in its own box in the stable,
 | 3 | Pebble | Welsh Pony (dapple grey) | Pony |
 | 4 | Biscuit | Shetland Pony (piebald) | Pony |
 | 5 | Hazel | Donkey (grey-dun) | Donkey |
+| 6 | Acacia | Giraffe (patched coat, very long neck) | Giraffe |
+| 7 | Stardust | Unicorn (white, rose mane, golden horn, wings) | Unicorn |
+
+The chip at the top of the screen shows who you are with. Its arrows (or Tab and Shift+Tab) go round the animals, and a click on
+the name opens the whole list.
 
 Smaller mounts take quicker, shorter strides and jump lower, so the ponies and the donkey suit the smaller fences.
 
@@ -63,6 +69,20 @@ You play as one of two riders. Pick them in the panel at the bottom left, or pre
 - **Nanou:** a bit smaller, blue jacket, blond hair with bangs.
 
 Your rider stays the same size and in the same clothes whichever horse they ride.
+
+## Flying and the sky course
+
+The unicorn can fly, and there is only one thing to learn: **hold Space to go up, let go to glide down**. Steering and gaits
+work as on the ground, so gallop to fly fast, or halt to go straight up and down. From a standstill, Space takes off straight away; a quick tap is
+still an ordinary jump. Let go and the unicorn glides gently down and lands by itself. Above the treetops it passes over
+everything; lower down it can still bump into trees and walls. You can't get off in the air.
+
+The **sky course** (press C until you reach it) puts you on the unicorn on the grass outside the yard. Twelve golden rings hang
+in the air in a big loop, with a trail of little stars showing the way from one to the next. Fly through them in order: the ring
+to aim for is the bright one. A ring you fly past is missed and the next one lights up. The clock starts when you take off, and
+your best round (most rings, then fastest) is kept. R starts again.
+
+In a shared game your friends see the unicorn fly.
 
 ## Jumping
 
@@ -167,8 +187,8 @@ a rail your friend knocks down still stands on your screen.
 - **Let go (Q)**, even while you're walking or jogging, and the horse stops and stays where you left it. It grazes, or eats any hay it can reach.
 - **Walk around on your own:** hold ↑ to walk forward and ↓ to step back; let go to stop. Tap ↑ twice quickly to run. ← and → turn you on the spot (or steer while you walk).
 - **Leading works the same way:** hold ↑ and the horse walks on with you, ↓ backs it up, ← → turn you both. A double-tap on ↑ makes you both jog.
-- **Take a lead (E):** walk up to any of the five horses (in its box, or wherever you left it) and press E to take its lead. The first step is always to hold the lead; then press E again to get on.
-- The number keys 1–5 are a shortcut: the horse you pick comes straight to you, and the one you had goes back to its box.
+- **Take a lead (E):** walk up to any of the animals (at home, or wherever you left it) and press E to take its lead. The first step is always to hold the lead; then press E again to get on.
+- Tab (or the number keys 1–7) is a shortcut: the animal you pick comes straight to you, and the one you had goes back home.
 - Resetting the course (R) puts you back in the saddle.
 
 ## Pony arena
