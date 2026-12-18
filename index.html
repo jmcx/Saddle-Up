@@ -55,23 +55,26 @@
     border: 1px solid rgba(255,255,255,0.15); border-radius: 14px; padding: 10px 14px; user-select: none;
   }
   #breeds {
-    position: fixed; left: 50%; top: 16px; transform: translateX(-50%); color: #fff; user-select: none;
-    display: flex; align-items: center; gap: 4px; max-width: calc(100vw - 32px); overflow-x: auto;
+    position: fixed; left: 50%; top: 16px; transform: translateX(-50%); color: #fff; user-select: none; z-index: 4;
+    display: flex; align-items: center; gap: 2px;
     background: rgba(20, 22, 18, 0.42); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-    border: 1px solid rgba(255,255,255,0.15); border-radius: 14px; padding: 6px;
+    border: 1px solid rgba(255,255,255,0.15); border-radius: 14px; padding: 5px;
   }
-  #breeds .title { font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; opacity: .65; margin: 0 6px; white-space: nowrap; }
   #breeds button {
     display: flex; align-items: center; gap: 8px; text-align: left; cursor: pointer; white-space: nowrap;
-    background: transparent; border: 0; border-radius: 9px; padding: 7px 8px; color: inherit; font: inherit;
+    background: transparent; border: 0; border-radius: 9px; padding: 6px 8px; color: inherit; font: inherit;
   }
-  #breeds button:hover { background: rgba(255,255,255,0.08); }
-  #breeds button.on { background: #f1e3c8; color: #2a1d12; }
+  #breeds button:hover { background: rgba(255,255,255,0.1); }
+  #breeds .arr { font-size: 22px; line-height: 1; width: 34px; height: 38px; justify-content: center; padding: 0 0 3px; }
+  #breeds .cur { width: 168px; }
+  #breeds .list { position: absolute; top: calc(100% + 6px); left: 0; right: 0; display: grid; gap: 2px; padding: 5px; border-radius: 14px;
+    background: rgba(20, 22, 18, 0.82); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.18); }
+  #breeds .list[hidden] { display: none; }
+  #breeds .list button.on { background: #f1e3c8; color: #2a1d12; }
+  #breeds .list kbd { margin-left: auto; }
   #breeds .sw { width: 22px; height: 22px; border-radius: 50%; flex: none; border: 2px solid rgba(255,255,255,0.6); }
   #breeds b { display: block; font-size: 13.5px; font-weight: 600; }
   #breeds small { display: block; font-size: 11px; opacity: .7; }
-  @media (max-width: 1100px) { #breeds .title { display: none; } }
-  canvas { touch-action: none; }
   #env { position: fixed; top: 16px; right: 16px; display: flex; gap: 6px; }
   #env button {
     font: inherit; font-size: 12.5px; font-weight: 600; color: #fff; cursor: pointer; padding: 8px 12px; border-radius: 10px;
@@ -123,7 +126,7 @@ if (/[?&]seed=\d+/.test(location.search)) { let a = +location.search.match(/seed
 </script>
 </head>
 <body>
-<div id="breeds"><div class="title">Mount<br><kbd>1</kbd>–<kbd>5</kbd></div></div>
+<div id="breeds"><button class="arr" data-d="-1" title="Previous animal (Shift+Tab)" aria-label="Previous animal">‹</button><button class="cur" title="Choose your animal (Tab for the next one)" aria-haspopup="true" aria-expanded="false"></button><button class="arr" data-d="1" title="Next animal (Tab)" aria-label="Next animal">›</button><div class="list" hidden></div></div>
 <div id="hud">
   <div class="gaits"><span data-g="-1">Back</span><span data-g="0">Halt</span><span data-g="1">Walk</span><span data-g="2">Trot</span><span data-g="3">Gallop</span></div>
   <div id="spd">0<small>km/h</small></div>
@@ -138,10 +141,10 @@ if (/[?&]seed=\d+/.test(location.search)) { let a = +location.search.match(/seed
   <div class="pad l"><button data-k="ArrowLeft" aria-label="Steer left">◀</button><button data-k="ArrowRight" aria-label="Steer right">▶</button></div>
   <div class="pad r"><div class="col"><button data-act="up" aria-label="Faster">▲</button><button data-act="down" aria-label="Slower">▼</button></div><button data-act="jump" class="jump">Jump</button></div>
 </div>
-<div id="start"><div><b>Saddle Up</b><em>Click or tap to ride</em><span>↑ ↓ gait · ← → steer · Space jump · E get off · Q let go · 1–5 horse · C course · T time · Y weather · U auto weather</span></div></div>
+<div id="start"><div><b>Saddle Up</b><em>Click or tap to ride</em><span>↑ ↓ gait · ← → steer · Space jump · E get off · Q let go · Tab animal · C course · T time · Y weather · U auto weather</span></div></div>
 <div id="help">
   <kbd>↑</kbd> <kbd>↓</kbd> change gait &nbsp;·&nbsp; <kbd>←</kbd> <kbd>→</kbd> steer &nbsp;·&nbsp; on foot: hold ↑ to walk, tap ↑ twice to run<br>
-  <kbd>Space</kbd> jump &nbsp;·&nbsp; <kbd>E</kbd> get off / on / take lead &nbsp;·&nbsp; <kbd>Q</kbd> let go<br><kbd>P</kbd> rider &nbsp;·&nbsp; <kbd>C</kbd> course &nbsp;·&nbsp; <kbd>R</kbd> reset<br>
+  <kbd>Space</kbd> jump &nbsp;·&nbsp; <kbd>E</kbd> get off / on / take lead &nbsp;·&nbsp; <kbd>Q</kbd> let go<br><kbd>Tab</kbd> next animal &nbsp;·&nbsp; <kbd>P</kbd> rider &nbsp;·&nbsp; <kbd>C</kbd> course &nbsp;·&nbsp; <kbd>R</kbd> reset<br>
   <kbd>T</kbd> time of day &nbsp;·&nbsp; <kbd>Y</kbd> weather &nbsp;·&nbsp; <kbd>U</kbd> auto weather<br> drag to orbit &nbsp;·&nbsp; scroll to zoom &nbsp;·&nbsp; <kbd>M</kbd> sound on/off
 </div>
 
@@ -796,6 +799,9 @@ const haySpots = [];         // hay a horse can eat: { x, z, y, reach, amount, l
 const roofs = [];            // roofs fade out when you ride inside: { mesh, region }
 const interiors = [];        // world-space floor areas under a roof (camera stays inside these)
 const stallBoxes = [];       // box interiors for the resident horses: { x, z, yaw, hay }
+// the giraffe is too tall for a box and the unicorn needs room for its wings: they live on the grass either side of the drive, outside the gateway
+const OUT_HOMES = [{ name: 'Acacia', x: STABLE.x + 43, z: STABLE.z - 17, yaw: 0, hay: null }, { name: 'Stardust', x: STABLE.x + 43, z: STABLE.z + 3, yaw: Math.PI, hay: null }];
+const homeOf = (i) => stallBoxes[i] ?? OUT_HOMES[i - stallBoxes.length];
 const PLACES = {};           // named spots in the yard, in world coordinates, for the feature modules (SU.world.places)
 (() => {
   const X0 = STABLE.x, Z0 = STABLE.z, Y0 = STABLE.y;
@@ -1832,12 +1838,30 @@ const BREEDS = [
     blaze: null, socks: [false, false, false, false],
     mane: 'upright', maneL: 1, forelock: 0, tail: 'tuft', tailL: 1, tailW: 1, feather: false, pattern: 'donkey',
   },
+  {
+    // neckPitch: the neck is carried more upright (radians) · graze: how far the neck comes down to eat · ossicones: the two little horns
+    name: 'Giraffe', kind: 'Giraffe', desc: 'Tall, patched coat, very long neck',
+    S: 1.12, k: 1.5, kw: 0.9, bodyW: 0.96, bodyH: 1.02, bodyL: 0.92, neckL: 2.5, neckW: 1.02, headS: 1.12, headL: 0.95, earL: 0.9, earW: 1.15, speed: 0.92,
+    coat: 0xead6a8, top: 0.05, points: 0xdcc79a, hair: 0x6b3f1d, muzzle: 0x4a3323, hoof: 0x2c2520, sheen: 0xf3e3bd,
+    blaze: null, socks: [false, false, false, false],
+    mane: 'upright', maneL: 0.9, forelock: 0, tail: 'tuft', tailL: 1.35, tailW: 1, feather: false, pattern: 'giraffe',
+    neckPitch: -0.32, graze: 1.5, ossicones: true,
+  },
+  {
+    // wings: feather colour (the animal can fly: hold Space) · horn: its colour
+    name: 'Unicorn', kind: 'Unicorn', desc: 'White, rose mane, golden horn, wings',
+    S: 0.98, k: 1, kw: 0.96, bodyW: 0.98, bodyH: 1, neckL: 1.04, neckW: 1, headS: 1.2, headL: 0.98, earL: 1, earW: 1, speed: 1,
+    coat: 0xf6f2ee, top: 0.06, points: 0xefe9e4, hair: 0xf2a3cf, muzzle: 0xe6c3c0, hoof: 0xd9b25a, sheen: 0xffffff,
+    blaze: null, socks: [false, false, false, false],
+    mane: 'long', maneL: 2.0, forelock: 1.7, tail: 'full', tailL: 1.35, tailW: 1.2, feather: false, pattern: null,
+    wings: 0xfbf8ff, horn: 0xf0c75e,
+  },
 ];
 
 function noise3(x, y, z) {
   return Math.sin(x * 1.7 + Math.sin(z * 1.3)) * Math.sin(y * 2.1 + Math.sin(x * 0.9)) * Math.sin(z * 1.9 + Math.sin(y * 1.1));
 }
-const _white = new THREE.Color(WHITE), _light = new THREE.Color(0xddd5ca), _dark = new THREE.Color(0x3e342e), _p = new V3();
+const _white = new THREE.Color(WHITE), _light = new THREE.Color(0xddd5ca), _dark = new THREE.Color(0x3e342e), _patch = new THREE.Color(0x9c5a2b), _p = new V3();
 const PATTERNS = {
   pinto(out, p) {
     const n = noise3(p.x * 2.3 + 3.1, p.y * 2.6 + 1.7, p.z * 2.1 + 0.4) + 0.45 * noise3(p.x * 6 + 1, p.y * 6 + 2, p.z * 6 + 3);
@@ -1848,6 +1872,18 @@ const PATTERNS = {
     const n = noise3(p.x * 13 + p.z * 4.1, p.y * 12.7 - p.x * 3.3 + 0.7, p.z * 13.3 + p.y * 5.2 + 1.3)
             + 0.8 * noise3(p.x * 9.3 - p.y * 5.1 + 2.1, p.y * 8.7 + p.z * 3.4, p.z * 10.1 + p.x * 6.2 + 0.4);
     out.multiplyScalar(0.78 + 0.34 * smooth(clamp((n + 0.05) / 0.35, 0, 1)));
+  },
+  // brown patches with pale lines between them: the nearest two points of a jittered grid (cellular noise)
+  giraffe(out, p, part, sa) {
+    const q = 4.4, x = p.x * q, y = p.y * q, z = p.z * q, ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+    let f1 = 9, f2 = 9;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) {
+      const cx = ix + a, cy = iy + b, cz = iz + c, h = Math.sin(cx * 127.1 + cy * 311.7 + cz * 74.7) * 43758.5453;
+      const h2 = h * 1.37, h3 = h * 2.11;
+      const d = Math.hypot(cx + (h - Math.floor(h)) - x, cy + (h2 - Math.floor(h2)) - y, cz + (h3 - Math.floor(h3)) - z);
+      if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) f2 = d;
+    }
+    out.lerp(_patch, 0.94 * smooth(clamp((f2 - f1 - 0.06) / 0.07, 0, 1)) * (part === 'body' && sa < -0.6 ? 0.45 : 1));
   },
   donkey(out, p, part, sa) {
     if (part === 'body' || part === 'neck' || part === 'leg') {
@@ -2187,7 +2223,45 @@ function buildHorse(B, opts = {}) {
   }
   const legs = [buildLeg(true, true, B.socks[0]), buildLeg(true, false, B.socks[1]), buildLeg(false, true, B.socks[2]), buildLeg(false, false, B.socks[3])]; // LF RF LH RH
 
-  const R = { B, root: horse, body, neck, head, jaw, ears, tailSegs, legs, mats, lift: 1.30 * (k - 1), extras: [] };
+  // giraffe: two short horns with dark tufts
+  if (B.ossicones) for (const sx of [1, -1]) {
+    const o = mk(new THREE.CylinderGeometry(0.013, 0.017, 0.08, 10).translate(0, 0.04, 0)); o.position.set(sx * 0.034, 0.075, 0.015); o.rotation.set(-0.25, 0, -sx * 0.12); head.add(o);
+    const t = mk(new THREE.SphereGeometry(0.02, 10, 8), hairMat); t.position.y = 0.082; o.add(t);
+  }
+  // unicorn: a ridged horn on the forehead
+  if (B.horn) {
+    const hornMat = mkMat({ color: B.horn, roughness: 0.28, metalness: 0.55, sheen: 1, sheenRoughness: 0.3, sheenColor: new THREE.Color(0xfff3c4) }); mats.push(hornMat);
+    const pts = []; for (let i = 0; i <= 18; i++) { const u = i / 18; pts.push(new THREE.Vector2(0.001 + 0.024 * (1 - u) * (1 + 0.2 * Math.sin(u * 30)), u * 0.36)); }
+    const horn = mk(new THREE.LatheGeometry(pts, 10), hornMat); horn.position.set(0, 0.07, 0.075 * HL); horn.rotation.x = 0.18; head.add(horn);
+  }
+  // wings: an inner part at the shoulder and an outer part that folds back on it. Built open, lying flat, feathers pointing back;
+  // updateRig folds them along the flanks on the ground and beats them in the air
+  let wings = null;
+  if (B.wings) {
+    const wingMat = mkMat({ color: B.wings, roughness: 0.55, sheen: 1, sheenRoughness: 0.4, sheenColor: new THREE.Color(0xffd6ee) }); mats.push(wingMat);
+    const feather = (x, len, wid, out, drop) => new THREE.SphereGeometry(1, 8, 5).scale(wid, 0.014, len / 2).translate(0, 0, -len / 2).rotateX(drop).rotateY(-out).translate(x, 0, 0);
+    const LA = 0.8, LB = 0.95;
+    wings = [1, -1].map(sx => {
+      const root = new THREE.Group(); root.rotation.order = 'YZX'; root.position.set(sx * 0.26 * BW, 1.37, 0.4 * BL); body.add(root);
+      const inner = [new THREE.SphereGeometry(1, 8, 5).scale(LA / 2 + 0.06, 0.05, 0.085).translate(sx * LA / 2, 0, 0)];
+      for (let i = 0; i < 7; i++) {
+        const u = i / 6, x = sx * (0.1 + u * (LA - 0.08));
+        inner.push(feather(x, 0.56 + 0.22 * u, 0.1, sx * 0.1 * u, 0.03), feather(x, 0.3, 0.095, sx * 0.1 * u, -0.05).translate(0, 0.012, 0));
+      }
+      root.add(mk(mergeGeometries(inner), wingMat));
+      const tip = new THREE.Group(); tip.position.x = sx * LA; root.add(tip);
+      const outer = [new THREE.SphereGeometry(1, 8, 5).scale(LB * 0.32, 0.04, 0.07).translate(sx * LB * 0.28, 0, 0)];
+      for (let i = 0; i < 9; i++) {
+        const u = i / 8, x = sx * u * LB * 0.6;
+        outer.push(feather(x, 0.8 + 0.3 * Math.sin(Math.PI * Math.min(1, u * 1.3)) - 0.2 * u, 0.09, sx * u * 1.2, 0.03));
+        if (i < 7) outer.push(feather(x, 0.3, 0.085, sx * u * 0.9, -0.05).translate(0, 0.012, 0));
+      }
+      tip.add(mk(mergeGeometries(outer), wingMat));
+      return { sx, root, tip };
+    });
+  }
+
+  const R = { B, root: horse, body, neck, head, jaw, ears, tailSegs, legs, wings, mats, lift: 1.30 * (k - 1), extras: [] };
   loftDetail = 1;
   if (opts.tack !== false) buildTack(R, bodyGeo, headGeo, mats);
   return R;
@@ -2671,6 +2745,7 @@ function snort(B, vol = 1) {
 function neigh(B, vol = 1, pan = 0) {
   if (!audioOk() || vol < 0.02) return;
   if (B.kind === 'Donkey') return bray(vol, pan);
+  if (B.kind === 'Giraffe') return snort(B, vol);              // giraffes hardly have a voice
   const t = actx.currentTime + 0.03, p = 1 / Math.pow(B.S, 0.7), dur = 1.25;
   const out = actx.createGain(); out.gain.value = 0;
   out.gain.setValueAtTime(0.0001, t); out.gain.exponentialRampToValueAtTime(0.22 * vol, t + 0.06);
@@ -2791,10 +2866,10 @@ const gaitSpeed = (g) => g < 0 ? -0.9 : GAIT_SPEED[g];
 // Space: a tap jumps. Held at a standstill the horse rears and calls out; held while moving it just calls.
 const HOLD_T = 1.5;                                // seconds Space must be held before the horse rears or calls
 const spaceHold = { down: false, t: 0, standing: false, done: false };
-const isMoving = () => Math.abs(st.speed) > 0.3 || gait !== 0 || !!st.jump;
+const isMoving = () => Math.abs(st.speed) > 0.3 || gait !== 0 || !!st.jump || !!st.fly;
 function spacePress() {
   if (spaceHold.down) return;
-  Object.assign(spaceHold, { down: true, t: 0, done: false, standing: !isMoving() && !st.rear });
+  Object.assign(spaceHold, { down: true, t: 0, done: false, standing: !isMoving() && !st.rear && !H.B.wings });   // winged: Space always takes off
   if (!spaceHold.standing) startJump();            // moving: jump at once, timing matters
 }
 function spaceRelease() {
@@ -2807,32 +2882,42 @@ function updateSpaceHold(dt) {
   spaceHold.t += dt;
   if (spaceHold.t < HOLD_T) return;
   spaceHold.done = true;
-  if (!player.horse) return;
+  if (!player.horse || H.B.wings) return;
   if (spaceHold.standing && !isMoving() && st.stun <= 0 && !onFoot()) { st.rear = { phase: 'up', t: 0 }; st.idle = 0; neigh(H.B, 1); }
   else neigh(H.B, 0.9);
 }
 setGait(0);
 
-// breed picker
-const breedBox = document.getElementById('breeds');
+// animal picker: one small chip shows who you are with. ‹ › (or Tab / Shift+Tab) go round the animals; a click on the name opens the list
+const breedBox = document.getElementById('breeds'), pickCur = breedBox.querySelector('.cur'), pickList = breedBox.querySelector('.list');
+const swatchOf = (b) => {
+  const a = '#' + new THREE.Color(b.coat).getHexString(), c = '#' + new THREE.Color(b.pattern === 'pinto' ? WHITE : b.pattern === 'giraffe' ? 0x9c5a2b : b.hair).getHexString();
+  return `<span class="sw" style="background:linear-gradient(135deg, ${a} 55%, ${c} 55%)"></span>`;
+};
+const showList = (on) => { pickList.hidden = !on; pickCur.setAttribute('aria-expanded', String(on)); };
 const breedBtns = BREEDS.map((b, i) => {
-  const el = document.createElement('button');
-  const sw = '#' + new THREE.Color(b.coat).getHexString();
-  const sw2 = '#' + new THREE.Color(b.pattern === 'pinto' ? WHITE : b.hair).getHexString();
-  el.innerHTML = `<span class="sw" style="background:linear-gradient(135deg, ${sw} 55%, ${sw2} 55%)"></span><span><b>${stallBoxes[i].name}</b><small>${b.name}</small></span>`;
-  el.title = `${stallBoxes[i].name} the ${b.name.toLowerCase()} (${b.desc.toLowerCase()})`;
-  el.addEventListener('click', () => { switchToHorse(i); el.blur(); });
-  el.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key.startsWith('Arrow')) e.preventDefault(); });
-  breedBox.appendChild(el);
+  const el = document.createElement('button'), name = homeOf(i).name;
+  el.innerHTML = `${swatchOf(b)}<span><b>${name}</b><small>${b.name}</small></span>${i < 9 ? `<kbd>${i + 1}</kbd>` : ''}`;
+  el.title = `${name} the ${b.name.toLowerCase()} (${b.desc.toLowerCase()})`;
+  el.addEventListener('click', () => { showList(false); switchToHorse(i); el.blur(); });
+  pickList.appendChild(el);
   return el;
 });
+const cycleHorse = (d) => switchToHorse((breedIdx + d + BREEDS.length) % BREEDS.length);
+for (const b of breedBox.querySelectorAll('.arr')) b.addEventListener('click', () => { showList(false); cycleHorse(+b.dataset.d); b.blur(); });
+pickCur.addEventListener('click', () => { showList(pickList.hidden); pickCur.blur(); });
+addEventListener('pointerdown', (e) => { if (!pickList.hidden && !breedBox.contains(e.target)) showList(false); });
+for (const b of breedBox.querySelectorAll('button')) b.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key.startsWith('Arrow')) e.preventDefault(); });
 function onBreedChanged() {
+  const b = BREEDS[breedIdx];
+  pickCur.innerHTML = `${swatchOf(b)}<span><b>${homeOf(breedIdx).name}</b><small>${b.name}</small></span>`;
   breedBtns.forEach((el, i) => el.classList.toggle('on', i === breedIdx));
+  const jb = document.querySelector('#touch [data-act="jump"]'); if (jb) jb.textContent = b.wings ? 'Fly' : 'Jump';
 }
 addEventListener('keydown', (e) => {
   const k = e.key;
   if (SU.modal > 0) return;                                    // a panel is open: it handles its own keys
-  if (k.startsWith('Arrow') || k === ' ') e.preventDefault();
+  if (k.startsWith('Arrow') || k === ' ' || k === 'Tab') e.preventDefault();
   initAudio();
   if (!e.repeat) for (const hook of SU.keyHooks) if (hook(k, e)) return;
   if (st) st.idle = 0;
@@ -2850,7 +2935,8 @@ addEventListener('keydown', (e) => {
     if ((k === 'ArrowDown' || k === 's' || k === 'S') && !onFoot()) setGait(gait - 1);
     if (k === ' ') spacePress();
     if (k === 'm' || k === 'M') setMuted(!muted);
-    if (k >= '1' && k <= String(BREEDS.length)) switchToHorse(+k - 1);
+    if (k === 'Tab') { showList(false); cycleHorse(e.shiftKey ? -1 : 1); }
+    if (k.length === 1 && k >= '1' && k <= String(BREEDS.length)) switchToHorse(+k - 1);
   }
   keys[k] = true;
 });
@@ -2877,9 +2963,10 @@ let st; // the player's horse state (created once the terrain exists, see newRig
 
 // ---------------------------------------------------------------- jumping
 const GRAV = 9.8, PREP_T = 0.2, LAND_T = 0.32;
+const FLY_MAX = 55;                               // how high above the ground a winged animal can climb (m)
 const jumpHeight = (B, v) => lerp(0.7, 1.15, clamp(v / B.speed / 9.5, 0, 1)) * B.S * (0.7 + 0.3 * B.k);
 function startJump() {
-  if (st.jump || st.rear || !H || onFoot() || st.stun > 0 || st.speed < -0.05) return;
+  if (st.jump || st.fly || st.rear || !H || onFoot() || st.stun > 0 || st.speed < -0.05) return;
   const g = clamp(st.speed / H.B.speed / 9.5, 0, 1);            // 0 standing .. 1 full gallop
   st.jump = { state: 'prep', t: 0, y: 0, vy: 0, T: 1, h: jumpHeight(H.B, st.speed) };
 }
@@ -2947,15 +3034,16 @@ function crash(hit, v, air) {
 function checkCollisions(dt) {
   const B = H.B, S = B.S, J = st.jump;
   const fx = Math.sin(st.yaw), fz = Math.cos(st.yaw);
-  const air = !!(J && J.state === 'air');
+  const FL = st.fly, air = !!(J && J.state === 'air') || !!FL;
   const tuck = 0.3 * S * B.k;                                 // hooves tuck up while airborne
-  const alt = air ? J.base + J.y : st.rootY;
+  const alt = air && !FL ? J.base + J.y : st.rootY;
+  const up = FL ? alt - groundH(st.x, st.z) : 0;              // flying: how far above the ground (high enough clears trees and roofs)
   const clearOver = (baseY) => air ? alt - baseY + tuck : 0;
   const r = 0.3 * S * B.bodyW;
   const offs = [0.95 * S, 0, -0.85 * S];                      // chest, barrel, hindquarters
   let hit = null;
   for (const c of colliders) {
-    if (c.owner === H) continue;
+    if (c.owner === H || up > (c.type === 'tree' ? 11 : 3.5)) continue;
     if (Math.abs(st.x - c.x) > c.r + 2.5 || Math.abs(st.z - c.z) > c.r + 2.5) continue;
     if (clearOver(c.y ?? st.rootY) >= c.h) continue;
     for (const o of offs) {
@@ -3007,6 +3095,7 @@ function checkCollisions(dt) {
   }
   // stable and arena walls (solid, any height)
   for (const w of walls) {
+    if (up > 11) break;
     if (st.x < w.minX - 3 || st.x > w.maxX + 3 || st.z < w.minZ - 3 || st.z > w.maxZ + 3) continue;
     for (const o of offs) {
       const px = st.x + fx * o, pz = st.z + fz * o;
@@ -3043,13 +3132,15 @@ const COURSES = [
   { key: 'xc', name: 'Cross-country' },
   { key: 'stable', name: 'Stable yard' },
   { key: 'trail', name: 'Trail course' },
+  { key: 'sky', name: 'Sky course' },       // rings in the air for the animal with wings (js/features/sky.js)
 ];
+const SKY_START = { x: STABLE.x + 60, z: STABLE.z - 7, yaw: Math.PI / 2 };   // on the grass outside the yard's gateway, facing east
 let courseIdx = 0;
 function resetCourse(msg = 'Course reset') {
   fences.forEach(f => { resetFence(f); f.faultT = 99; f.side = 0; f.clipped = false; });
   if (player && player.mode !== 'ride') { if (!player.horse) scene.remove(player.group); seatPerson(player, H); onModeChanged(); }
   score.clears = score.faults = 0; updateScore();
-  placeAtStart(); st.speed = 0; st.jump = null; st.rear = null; st.eatHay = null; st.stun = 0; st.rvx = st.rvz = 0; st.rootY = groundH(st.x, st.z); setGait(0);
+  placeAtStart(); st.speed = 0; st.jump = null; st.fly = null; st.rear = null; st.eatHay = null; st.stun = 0; st.rvx = st.rvz = 0; st.rootY = groundH(st.x, st.z); setGait(0);
   toast(msg, 'info');
   SU.emit('reset');
 }
@@ -3058,7 +3149,8 @@ function setCourse(i) {
   courseIdx = (i + COURSES.length) % COURSES.length;
   const C = COURSES[courseIdx];
   document.getElementById('courseBtn').innerHTML = `Course: <b>${C.name}</b>`;
-  resetCourse(C.key === 'pony' && H.B.kind !== 'Pony' ? 'Pony arena · press 3 or 4 for a pony' : C.name);
+  if (C.key === 'sky' && !H.B.wings) { const u = horses.find(h => h.B.wings); if (u) switchToHorse(u.i); }   // the sky needs wings
+  resetCourse(C.key === 'pony' && H.B.kind !== 'Pony' ? 'Pony arena · pick a pony (Tab)' : C.key === 'sky' ? `Sky course · hold ${document.body.classList.contains('touch') ? 'Fly' : 'Space'} to fly` : C.name);
 }
 // start on the track, lined up 14 m before the course's first fence
 function placeAtStart() {
@@ -3066,6 +3158,11 @@ function placeAtStart() {
     // just inside the gateway, facing the seesaw and the slalom
     st.x = TRAIL.x + TRAIL.hx - 4; st.z = TRAIL.z; st.yaw = -Math.PI / 2; st.prevX = st.x; st.prevZ = st.z;
     camState.yaw = st.yaw; camState.pos.set(st.x - Math.sin(st.yaw) * 7, TRAIL.y + 2.5, st.z - Math.cos(st.yaw) * 7);
+    return;
+  }
+  if (COURSES[courseIdx].key === 'sky') {
+    st.x = SKY_START.x; st.z = SKY_START.z; st.yaw = SKY_START.yaw; st.prevX = st.x; st.prevZ = st.z;
+    camState.yaw = st.yaw; camState.pos.set(st.x - Math.sin(st.yaw) * 7, groundH(st.x, st.z) + 2.5, st.z - Math.cos(st.yaw) * 7);
     return;
   }
   if (COURSES[courseIdx].key === 'stable') {
@@ -3083,7 +3180,7 @@ const clock = new THREE.Clock();
 const tmp = new V3(), hw = new V3();
 const newRigState = (x = 0, z = 0, yaw = 0) => ({
   x, z, yaw, speed: 0, phase: 0, turn: 0, lean: 0, graze: 0, breath: 0, swish: 0, swishT: 3,
-  jump: null, rear: null, stun: 0, rvx: 0, rvz: 0, idle: 0, rootY: groundH(x, z), prevX: x, prevZ: z, slope: 0, fast: 0,
+  jump: null, fly: null, rear: null, stun: 0, rvx: 0, rvz: 0, idle: 0, rootY: groundH(x, z), prevX: x, prevZ: z, slope: 0, fast: 0,
   kick: null, alert: 0, alertGoal: 0, alertSide: 1,   // kick: { t, side } lashing out behind; alert: ears pinned, a hind hoof cocked (set by js/features/safety.js)
 });
 
@@ -3094,7 +3191,7 @@ function updateRig(R, s, ctl, dt, time) {
   const k = B.k, SM = B.speed, S = B.S;
   // --- locomotion
   s.stun = Math.max(0, s.stun - dt);
-  const wet = inWater(s.x, s.z);
+  const wet = !s.fly && inWater(s.x, s.z);
   let target = s.stun > 0 || s.rear || s.kick ? 0 : ctl.target;
   // rearing: rise onto the hind legs, stay up while Space is held, then come back down
   let rw = 0;
@@ -3150,6 +3247,20 @@ function updateRig(R, s, ctl, dt, time) {
       if (u >= 1) s.jump = J = null;
     }
   }
+  // --- flying (winged animals): a jump with Space still held becomes flight. Hold Space to climb, let go to glide down and land
+  let FL = s.fly;
+  if (!FL && B.wings && J && J.state === 'air' && !J.fall && ctl.rearHeld && s.stun <= 0) {
+    FL = s.fly = { vy: Math.max(J.vy, 2.5), t: 0, pitch: jPitch }; s.rootY = J.base + J.y; s.jump = J = null;
+  }
+  if (FL) {
+    FL.t += dt;
+    if (!FL.ext) {                                               // ext: someone else's animal, its height comes over the network
+      const room = clamp((groundH(s.x, s.z) + FLY_MAX - s.rootY) / 6, 0, 1);       // the climb eases off under the ceiling
+      FL.vy = damp(FL.vy, ctl.rearHeld && s.stun <= 0 ? 5.5 * room : -2.8, 2.2, dt);
+    }
+    FL.pitch = damp(FL.pitch ?? 0, clamp(-FL.vy * 0.05, -0.26, 0.15), 4, dt);
+    jPitch = FL.pitch; jNeck = -0.08 + FL.pitch * 0.3; jW = 0.7; jTail = 0.3; jCrouch = 0;
+  }
   const moveSpeed = s.stun > 0 ? 0 : J && J.state !== 'land' ? Math.max(s.speed, 2.4 * SM) : s.speed;
   s.prevX = s.x; s.prevZ = s.z;
   s.x += Math.sin(s.yaw) * moveSpeed * dt + s.rvx * dt;
@@ -3159,7 +3270,15 @@ function updateRig(R, s, ctl, dt, time) {
   J = s.jump;
   // --- height over the ground: landing, and stepping off drops
   const gHere = groundH(s.x, s.z);
-  if (J && J.state === 'air') {
+  if (FL) {
+    if (!FL.ext) {
+      s.rootY += FL.vy * dt;
+      if (s.rootY <= gHere && FL.t > 0.1) {                      // touched down
+        s.fly = FL = null; s.rootY = gHere; s.jump = J = { state: 'land', t: 0, y: 0, vy: 0, T: 1, h: 0.5 };
+        if (ctl.player) { hoofThud(0.7 + 0.3 * S); legs.forEach(L => { L.hoof.getWorldPosition(hw); dust.spawn(hw, 4, 0.7 * S); }); }
+      }
+    }
+  } else if (J && J.state === 'air') {
     const alt = J.base + J.y;
     if (alt <= gHere && J.t > 0.05) {
       const drop = J.base - gHere;
@@ -3178,7 +3297,7 @@ function updateRig(R, s, ctl, dt, time) {
     const u = Math.sin(Math.PI * (1 - s.stun / 1.1));
     jPitch -= 0.16 * u; jNeck -= 0.4 * u; jCrouch += 0.05 * u;
   }
-  const airborne = !!(J && J.state === 'air');
+  const airborne = !!(J && J.state === 'air') || !!FL;
   const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
   const slopeT = airborne ? 0 : -Math.atan2(groundH(s.x + fx * 0.9 * S, s.z + fz * 0.9 * S) - groundH(s.x - fx * 0.9 * S, s.z - fz * 0.9 * S), 1.8 * S) * 0.75;
   s.slope = damp(s.slope, slopeT, 8, dt);
@@ -3214,9 +3333,10 @@ function updateRig(R, s, ctl, dt, time) {
       L.y = (L.front ? G.liftF : G.liftH) * G.amp * k * Math.sin(Math.PI * Math.pow(u, 0.8));
       L.flex = (0.35 + (L.front ? G.flexF : G.flexH) * Math.sin(Math.PI * Math.min(1, u * 1.1))) * G.amp * (1 - smooth(clamp((u - 0.75) / 0.25, 0, 1)));
     }
-    if (J && jW > 0) {
-      // blend the gait pose toward the jump pose
-      if (J.state === 'prep') {
+    if ((J || FL) && jW > 0) {
+      // blend the gait pose toward the jump pose (in flight: legs tucked, still paddling a little)
+      if (FL) kf(L.front ? AIR_FRONT : AIR_HIND, 0.45, _kf);
+      else if (J.state === 'prep') {
         if (L.front) { _kf[0] = 0.30; _kf[1] = 0.10; _kf[2] = 1.8; } else { _kf[0] = 0; _kf[1] = 0.06; _kf[2] = 0; }
       } else if (J.state === 'air') {
         kf(L.front ? AIR_FRONT : AIR_HIND, clamp(J.t / J.T, 0, 1), _kf);
@@ -3246,7 +3366,7 @@ function updateRig(R, s, ctl, dt, time) {
       L.y += (groundH(s.x + cy * lx + sy * lz, s.z - sy * lx + cy * lz) - s.rootY) / S;
     }
     const inStance = p < G.d;
-    if (inStance && !L.prevSt && refV > 0.25 && !(J && J.state !== 'land')) footfall(R, s, L, i, ctl, refV, wg);
+    if (inStance && !L.prevSt && refV > 0.25 && !FL && !(J && J.state !== 'land')) footfall(R, s, L, i, ctl, refV, wg);
     L.prevSt = inStance;
     L.root.rotation.x = -(L.front ? 0.55 : 0.45) * L.z / k - (L.front ? 0 : 0.12 * L.y / k);
   }
@@ -3322,9 +3442,9 @@ function updateRig(R, s, ctl, dt, time) {
   const tug = hay ? Math.pow(Math.max(0, Math.sin(time * 0.8 + seed)), 4) * gz : 0;
   R.jaw.rotation.x = ch * 0.36 * (0.5 + 0.5 * Math.sin(s.chew));
   R.jaw.rotation.y = ch * 0.05 * Math.sin(s.chew + 1.2);
-  neck.rotation.x = 0.1 + wg * 0.14 + wt * 0.06 + nod * gw + gz * (B.graze ?? 1.05) + grazeMove + jNeck - s.slope * 0.5 + 0.3 * rw - 0.2 * tug + 0.35 * kx;
+  neck.rotation.x = (B.neckPitch ?? 0) + 0.1 + wg * 0.14 + wt * 0.06 + nod * gw + gz * (B.graze ?? 1.05) + grazeMove + jNeck - s.slope * 0.5 + 0.3 * rw - 0.2 * tug + 0.35 * kx;
   neck.rotation.y = s.turn * 0.22 + (hay ? hayTurn : gz * 0.12 * Math.sin(time * 0.23));
-  head.rotation.x = 0.82 - wg * 0.18 + gz * 0.25 + 0.03 * Math.sin(time * 0.9) * (1 - clamp(aSpd, 0, 1)) + rw * (0.1 + 0.12 * Math.sin(time * 3.1))
+  head.rotation.x = 0.82 - (B.neckPitch ?? 0) * 0.7 * (1 - gz) - wg * 0.18 + gz * 0.25 + 0.03 * Math.sin(time * 0.9) * (1 - clamp(aSpd, 0, 1)) + rw * (0.1 + 0.12 * Math.sin(time * 3.1))
     + ch * 0.1 * Math.sin(s.chew - 0.6) - 0.12 * tug;
   head.rotation.y = s.turn * 0.15;
   head.rotation.z = ch * 0.08 * Math.sin(s.chew * 0.5); // side-to-side grind
@@ -3351,6 +3471,21 @@ function updateRig(R, s, ctl, dt, time) {
     g.rotation.x = lerp(TAIL_REST[i], TAIL_RUN[i], run) + (i === 0 ? jTail + 0.7 * rw + 0.5 * kx : jTail * 0.3) + run * 0.06 * Math.sin(time * 13 - i * 0.8) + (wt + wg) * 0.04 * Math.sin(TAU * 2 * ph - i * 0.5);
     g.rotation.z = (s.swish * 1.0 + 0.03) * Math.sin(time * 3.2 - i * 0.55) * (0.3 + i * 0.12) - s.turn * 0.05 * (i > 0 ? 1 : 0);
   });
+
+  // wings: folded along the flanks on the ground; in the air they beat hard while climbing and nearly glide on the way down
+  if (R.wings) {
+    const open = s.wing = damp(s.wing ?? 0, FL ? 1 : 0, FL ? 7 : 3.5, dt), f = 1 - smooth(open);
+    const beat = FL ? clamp(0.35 + FL.vy / 5.5, 0.12, 1) : 0, prev = s.flap ?? 0;
+    s.flap = prev + dt * TAU * (FL ? lerp(0.9, 2.3, beat) : 0);
+    if (FL && ctl.vol > 0.05 && Math.floor(s.flap / TAU) !== Math.floor(prev / TAU) && audioOk())
+      noiseHit(actx.currentTime + 0.01, { type: 'lowpass', freq: 520, q: 0.7, peak: 0.16 * ctl.vol * (0.4 + beat), attack: 0.07, decay: 0.2 });
+    const a = Math.sin(s.flap) * 0.62 * beat, a2 = Math.sin(s.flap - 1.0) * 0.5 * beat;
+    for (const w of R.wings) {
+      w.root.rotation.set(-1.05 * f, w.sx * (1.3 * f + 0.14 * (1 - f)), w.sx * ((0.2 + a) * (1 - f) + 0.1 * f));
+      w.tip.rotation.set(0, w.sx * 0.3 * f, w.sx * (a2 - 0.08) * (1 - f));
+      w.root.scale.setScalar(lerp(1, 0.66, f));
+    }
+  }
 
   // snort after pulling up from a fast pace
   s.fast = aSpd / SM > 3 ? 1 : s.fast;
@@ -3750,11 +3885,11 @@ function answerNeigh() {
   if (d < 90 && Math.random() < 0.6) setTimeout(() => neigh(h.R.B, clamp(1 - d / 90, 0.1, 1) * 0.45, panOf(h.R.root.position)), 1300 + Math.random() * 900);
 }
 
-// ---------------------------------------------------------------- the five horses you can ride, each living in a box in the stable
+// ---------------------------------------------------------------- the animals you can ride: five live in a box in the stable, two outside (OUT_HOMES)
 const horses = BREEDS.map((B, i) => {
-  const box = stallBoxes[i];
+  const box = homeOf(i);
   const R = buildHorse(B); scene.add(R.root);
-  const s = newRigState(box.x, box.z, box.yaw); s.eatHay = box.hay; s.graze = 1;
+  const s = newRigState(box.x, box.z, box.yaw); s.eatHay = box.hay; s.graze = box.hay ? 1 : 0;
   const cols = [0, 1].map(() => ({ type: 'horse', owner: R, x: s.x, z: s.z, r: 0.55 * B.S, h: Infinity }));
   colliders.push(...cols);
   return { i, B, R, s, box, name: box.name, cols };
@@ -3762,7 +3897,7 @@ const horses = BREEDS.map((B, i) => {
 const horseOf = (R) => horses.find(h => h.R === R);
 function sendHome(h) {
   const b = h.box;
-  Object.assign(h.s, { x: b.x, z: b.z, yaw: b.yaw, prevX: b.x, prevZ: b.z, speed: 0, jump: null, rear: null, stun: 0, rvx: 0, rvz: 0, eatHay: b.hay, graze: 1, idle: 10 });
+  Object.assign(h.s, { x: b.x, z: b.z, yaw: b.yaw, prevX: b.x, prevZ: b.z, speed: 0, jump: null, fly: null, rear: null, stun: 0, rvx: 0, rvz: 0, eatHay: b.hay, graze: 1, idle: 10 });
   h.s.rootY = groundH(b.x, b.z);
 }
 // the horses you're not on: stand, graze, and eat any hay within reach
@@ -3857,6 +3992,7 @@ function actionE() {
     return;
   }
   if (P.mode !== 'ride' && P.mode !== 'lead') return;
+  if (st.fly) { toast('Land first: let go of Space to glide down', 'info'); return; }
   if (st.jump) { pendingAction = actionE; return; }    // mid-jump: do it as soon as you land
   if (P.mode === 'lead') for (const g of SU.guards.mount) { const msg = g(horseOf(H)); if (msg) { toast(msg, 'warn'); return; } }
   brakeHorse();
@@ -3933,7 +4069,7 @@ function collidePerson(P) {
     if (Math.abs(lx) < f.L && Math.abs(lz) < f.D + r) { const sg = lz >= 0 ? 1 : -1, pen = f.D + r - Math.abs(lz); P.x += f.az.x * sg * pen; P.z += f.az.z * sg * pen; }
   }
 }
-// switch straight to another horse (the mount buttons, 1–5): the one you were with goes back to its box
+// switch straight to another animal (the picker, Tab, 1–7): the one you were with goes back to its box
 function switchToHorse(i) {
   const h = horses[i], P = player;
   if (P.horse === h.R) return;
@@ -3945,12 +4081,13 @@ function switchToHorse(i) {
     yaw = P.yaw; const lx = 0.32 * h.B.bodyW * h.B.S + 0.42 * P.size, lz = 0.95 * h.B.S;
     x = P.x - (Math.cos(yaw) * lx + Math.sin(yaw) * lz); z = P.z - (-Math.sin(yaw) * lx + Math.cos(yaw) * lz);
   }
-  Object.assign(h.s, { x, z, yaw, prevX: x, prevZ: z, speed: 0, jump: null, rear: null, stun: 0, rvx: 0, rvz: 0, eatHay: null, graze: 0, idle: 0 });
+  Object.assign(h.s, { x, z, yaw, prevX: x, prevZ: z, speed: 0, jump: null, fly: null, rear: null, stun: 0, rvx: 0, rvz: 0, eatHay: null, graze: 0, idle: 0 });
   h.s.rootY = groundH(x, z);
   H = h.R; st = h.s; breedIdx = i;
   h.R.root.position.set(x, h.s.rootY, z); h.R.root.rotation.y = yaw; h.R.root.updateMatrixWorld(true);
   if (P.mode === 'ride' || P.mode === 'toRide') seatPerson(P, H); else standAtLead(P, H);
   setGait(0); onBreedChanged(); onModeChanged();
+  if (h.B.wings) toast(`${h.name} can fly: hold ${document.body.classList.contains('touch') ? 'Fly' : 'Space'} to go up, let go to glide down`, 'info');
 }
 // buttons and labels for what you can do right now
 function onModeChanged() {
@@ -3997,7 +4134,7 @@ function camFocus() {
     f.x = P.x; f.z = P.z; f.yaw = P.yaw; f.speed = P.speed; f.base = f.rootY = groundH(P.x, P.z); f.h = 1.25 * P.size; f.scale = 0.62;
     return f;
   }
-  f.x = st.x; f.z = st.z; f.yaw = st.yaw; f.speed = st.speed; f.base = lerp(groundH(st.x, st.z), st.rootY, 0.6); f.rootY = st.rootY;
+  f.x = st.x; f.z = st.z; f.yaw = st.yaw; f.speed = st.speed; f.base = st.fly ? st.rootY : lerp(groundH(st.x, st.z), st.rootY, 0.6); f.rootY = st.rootY;
   f.h = (1.25 - 0.3 * st.graze) * H.B.S * (0.6 + 0.4 * H.B.k); f.scale = 0.45 + 0.55 * H.B.S;
   return f;
 }
@@ -4134,7 +4271,7 @@ Object.assign(SU, {
   THREE, mergeGeometries, scene, camera, renderer, clock, MOBILE,
   gfx: Object.assign(gfx, { grass, sun, GRASS_N, herd }),     // for js/features/perf.js (quality governor, rig batching)
   util: { clamp, lerp, damp, smooth, TAU },
-  world: { groundH, colliders, walls, fences, haySpots, roofs, interiors, stallBoxes, places: PLACES, STABLE, TRAIL, COURSE, PONY_ARENA, MEADOW },
+  world: { groundH, colliders, walls, fences, haySpots, roofs, interiors, stallBoxes, places: PLACES, STABLE, TRAIL, COURSE, PONY_ARENA, MEADOW, SKY_START },
   horses, BREEDS, PERSONS, buildHorse, buildPerson, newRigState, updateRig, horseOf, poseStanding, score,
   // where you are standing (on foot) or sitting (riding), in world coordinates
   personPos(out = {}) { const P = player; if (P.mode === 'free' || P.mode === 'toTake') { out.x = P.x; out.z = P.z; } else { P.group.getWorldPosition(_pp); out.x = _pp.x; out.z = _pp.z; } return out; },
@@ -4150,7 +4287,7 @@ Object.defineProperties(SU, {
   course: { get: () => COURSES[courseIdx].key },
 });
 // each feature is a module exporting init(SU); a feature that fails to load never takes the game down with it
-const FEATURES = ['ui', 'galop', 'care', 'safety', 'figures', 'pasture', 'perf', 'multi', 'chrono'];
+const FEATURES = ['ui', 'galop', 'care', 'safety', 'figures', 'pasture', 'perf', 'multi', 'chrono', 'sky'];
 SU.ready = (async () => {
   for (const name of FEATURES) {
     try { const m = await import(`./js/features/${name}.js`); if (m.init) await m.init(SU); SU.features[name] ??= true; }

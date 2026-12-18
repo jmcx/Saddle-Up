@@ -14,7 +14,7 @@ No build step, no dependencies: plain ES modules, three.js via `SU.THREE` (never
 | `SU.util` | `clamp, lerp, damp, smooth, TAU` |
 | `SU.world` | `groundH(x,z)`, `colliders`, `walls` (AABBs `{minX,maxX,minZ,maxZ}`), `fences`, `haySpots`, `roofs`, `interiors`, `stallBoxes`, `places`, `STABLE`, `TRAIL`, `COURSE`, `PONY_ARENA`, `MEADOW` |
 | `SU.world.places` | named spots in world coordinates (boxes are `{minX,maxX,minZ,maxZ}`): `y` (yard ground height), `yard`, `barn`, `aisle`, `tackRoom {..box, door}`, `office {..box, door}`, `arena {..box, door, letters{A:{x,z}..}}`, `arenaLetters`, `trough`, `clubhouse {..box, door, seat{x,z,yaw}}`, `stabulation {..box (shed + paddock), shed (box), gate, hay (the two rack hay spots), spots [{x,z,yaw}]}`, `pasture {x, z, r, gate{x,z,yaw}, shelter, trough}`, `feedRoom {x,z}`, `groomingBay {x, z, yaw, spots [{x,z,yaw,wash}]}`, `roundPen {x, z, r, gate}`, `entrance {x,z}` (the yard's gateway). Features should still cope with a missing key |
-| `SU.horses` | the five rideable horses: `{ i, B (breed config), R (rig: R.root is its Group, R.tack its tack), s (state: x, z, yaw, speed, eatHay, graze, ...), box, name, cols }` |
+| `SU.horses` | the seven animals you can ride (five horses and ponies in boxes, the giraffe and the unicorn outside the gateway): `{ i, B (breed config), R (rig: R.root is its Group, R.tack its tack, R.wings on the unicorn), s (state: x, z, yaw, speed, eatHay, graze, fly, ...), box (its home: a stable box, or a spot outside that is not in `stallBoxes`), name, cols }`. `s.fly` is `{ vy, t }` while a winged animal is in the air (`s.rootY` is then its height); `B.wings` marks one that can fly |
 | `SU.H`, `SU.st`, `SU.horse` | rig / state / entry of the horse you ride, lead or last held |
 | `SU.player` | `{ mode: 'ride'|'lead'|'free'|'toLead'|'toRide'|'toTake', horse, x, z, yaw, size, group }` |
 | `SU.personPos(out)` | where you are, on foot or mounted |
@@ -56,13 +56,14 @@ query says they are fully behind walls (never when the camera is inside the rig'
 | `safety` | `watch({ R, s, B, name })` (another feature's horse can kick too; returns the entry), `unwatch(obj)`, `kickNow(obj)`, `zone(entry, x, z)` (0 safe, 1 warning, 2 kick), `busy` (a kick is under way), `watched` |
 | `figures` | `select(id, rein)`, `clear()`, `suite()`, `openMenu()`, `figures` (ids), `state` (`{ id, rein, phase, prog, total, stars, mean, trace, near }`). Event: `SU.emit('figure', id, stars)` |
 | `pasture` | `ponies` (`{ list, rg, slots, trough }`, the stabulation ponies), `pre` (`{ mare, foal, light, all, out, rg, turnOut(h), caught(h, quiet), isOut(h), watchFoal(), scene }`). Events: `SU.emit('pasture', 'out' \| 'in', h)` |
+| `sky` | the sky course (the core's `sky` course, start at `SU.world.SKY_START`): `rings` (centres), `normals`, `state` (`{ k, got, t, flying, over }`), `restart()`. Rings, star trail and clouds are one InstancedMesh each. Best round in `SU.store` under `sky.best` |
 | `multi` | riding together over WebRTC (PeerJS, loaded on demand): `host()` (resolves to the four-letter code), `join(code)`, `leave()`, `open()` (the panel), `status` (`off`, `opening`, `waiting`, `joining`, `on`), `code`, `role`, `ghosts` (id -> the friend's rig, state, person). A friend is a cached, batched horse rig driven by `updateRig` at the positions they send 15 times a second, shown 130 ms in the past so it moves evenly; `R.rider` puts their person on it. `?netlog` in the URL keeps PeerJS's log in `_test.log`. For other features: `send(msg)` (a small object to everyone in the game; the host passes it on), `onGame((id, msg) => {})`, `myId` (`host`, a guest's peer id, or `me` alone), `ids()` (host only: everyone) |
 | `chrono` | the timed round, alone or against the friends of a shared game: `open()` (choose an arena), `call('main' \| 'pony')`, `lobby`, `race` (`{ c, order, riders: Map(id -> { n, time, faults, out }), phase, T, k, over }`). Messages over `multi.send`: `call`, `in`, `no`, `go` (host only, with the start order), `p` (fences done), `done` (time with 4 s per fault), `out`. Faults are read from `SU.score`. Best times in `SU.store` under `chrono.main` and `chrono.pony` |
 
 ## Rules
 
 - **Language:** all new text shown to the player is in French, simple enough for a 7-10 year old. Code and comments in English.
-- **Keys taken:** arrows/WASD, Space, E, Q, P, C, R, T, Y, U, M, 1-5, and **F = interact** (owned by `ui.js`). Don't bind new global keys;
+- **Keys taken:** arrows/WASD, Space, Tab, E, Q, P, C, R, T, Y, U, M, 1-7, and **F = interact** (owned by `ui.js`). Don't bind new global keys;
   add an interaction instead, and put choices in a `SU.ui.menu`.
 - **Performance is a requirement, not a nice-to-have.** The game must stay as smooth as before on a phone.
   - Per-frame work goes through `SU.onUpdate` with a `near` radius, so it costs nothing when you are elsewhere, and `hz` when it needn't run every frame.
