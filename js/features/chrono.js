@@ -154,7 +154,7 @@ export function init(SU) {
   document.head.append(css);
   const box = el('div'); box.id = 'su-chrono'; box.setAttribute('role', 'status');
   const bigEl = el('div'); bigEl.id = 'su-chronoBig';
-  document.body.append(box, bigEl);
+  (document.getElementById('dock') || document.body).append(box); document.body.append(bigEl);
   let clockEl = null;
   function big(text, go) { bigEl.textContent = text; bigEl.className = go ? 'go' : ''; void bigEl.offsetWidth; bigEl.classList.add('pop'); }
   const button = (label, alt, action) => { const b = el('button', alt ? 'alt' : null, label); b.addEventListener('click', () => { b.blur(); action(); }); return b; };

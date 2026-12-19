@@ -195,7 +195,7 @@ body.touch #su-joust { top: auto; bottom: 236px; }
 #su-aim { position: fixed; left: 0; top: 0; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 2px solid rgba(255,255,255,.55); box-shadow: 0 0 0 1px rgba(0,0,0,.35); z-index: 4; display: none; pointer-events: none; will-change: transform; }
 #su-aim.on { border-color: #ffd23f; } #su-aim::after { content: ''; position: absolute; left: 8px; top: 8px; width: 2px; height: 2px; border-radius: 50%; background: #fff; }`;
   document.head.append(css);
-  const board = el('div'); board.id = 'su-joust'; board.setAttribute('role', 'status'); document.body.append(board);
+  const board = el('div'); board.id = 'su-joust'; board.setAttribute('role', 'status'); (document.getElementById('dock') || document.body).append(board);
   const mark = el('div'); mark.id = 'su-aim'; document.body.append(mark);
   let shown = '';
   const show = (html) => { if (html !== shown) { shown = html; board.innerHTML = html; } board.classList.toggle('show', !!html); };
