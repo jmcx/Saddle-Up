@@ -177,7 +177,7 @@ export function init(SU) {
 body.touch #su-space { top: auto; bottom: 236px; }
 #su-space.show { display: block; } #su-space small { display: block; font-size: 12.5px; font-weight: 500; opacity: .85; }`;
   document.head.append(css);
-  const box = el('div'); box.id = 'su-space'; box.setAttribute('role', 'status'); document.body.append(box);
+  const box = el('div'); box.id = 'su-space'; box.setAttribute('role', 'status'); (document.getElementById('dock') || document.body).append(box);
   const secs = (t) => t.toFixed(1).replace('.', ',') + ' s';
   let shown = '';
   const show = (html) => { if (html !== shown) { shown = html; box.innerHTML = html; } box.classList.toggle('show', !!html); };

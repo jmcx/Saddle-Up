@@ -85,7 +85,7 @@
   #env button.on:hover { background: #fff1d6; }
   @media (max-width: 600px) { #env .wl { display: none; } }
   #env button:focus-visible, #breeds button:focus-visible { outline: 2px solid #f1e3c8; outline-offset: 2px; }
-  @media (max-width: 1050px) { #env { top: 74px; } }
+  @media (max-width: 640px) { #env { top: 74px; } }
   #stride { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); width: min(420px, calc(100vw - 32px)); opacity: 0; transition: opacity .2s; pointer-events: none; color: #fff; text-align: center; }
   #stride.show { opacity: 1; } #stride.show.jumping { opacity: .45; }
   #stride .lbl { font-size: 13px; font-weight: 600; margin-bottom: 6px; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
@@ -112,6 +112,14 @@
   body.touch #stride { bottom: 170px; } body.touch #env { top: 74px; }
   body.touch #toast { top: 190px; }
   @media (max-width: 600px) { body.touch #hud { top: 116px; } body.touch #toast { top: 356px; } }   /* a phone held upright: the top-right buttons need the row to themselves */
+  /* The top-left column: animal picker, course boards, messages. On a touch screen it dissolves and each piece keeps its own centred place. */
+  #dock { position: fixed; left: 16px; top: 16px; z-index: 4; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; pointer-events: none; max-width: calc(100vw - 32px); }
+  body.touch #dock { display: contents; }
+  body:not(.touch) #dock > * { position: relative; left: auto; top: auto; transform: none; }
+  body:not(.touch) #dock > #breeds, body:not(.touch) #dock > #su-chrono { pointer-events: auto; }
+  body:not(.touch) #dock > #breeds { z-index: 7; }
+  body:not(.touch) #dock > #toast { order: 9; text-align: left; transform: translateX(-8px); }
+  body:not(.touch) #dock > #toast.show { transform: none; }
   kbd { display: inline-block; min-width: 18px; text-align: center; padding: 0 5px; border-radius: 4px; background: rgba(255,255,255,0.18); font-family: inherit; font-size: 12px; }
 </style>
 <script>
@@ -126,7 +134,6 @@ if (/[?&]seed=\d+/.test(location.search)) { let a = +location.search.match(/seed
 </script>
 </head>
 <body>
-<div id="breeds"><button class="arr" data-d="-1" title="Previous animal (Shift+Tab)" aria-label="Previous animal">‹</button><button class="cur" title="Choose your animal (Tab for the next one)" aria-haspopup="true" aria-expanded="false"></button><button class="arr" data-d="1" title="Next animal (Tab)" aria-label="Next animal">›</button><div class="list" hidden></div></div>
 <div id="hud">
   <div class="gaits"><span data-g="-1">Back</span><span data-g="0">Halt</span><span data-g="1">Walk</span><span data-g="2">Trot</span><span data-g="3">Gallop</span></div>
   <div id="spd">0<small>km/h</small></div>
@@ -134,7 +141,10 @@ if (/[?&]seed=\d+/.test(location.search)) { let a = +location.search.match(/seed
   <div class="hudrow"><button id="courseBtn" title="Change course (C)">Course: <b>Show-jumping arena</b></button><button id="mountBtn" title="Get off and lead your horse on foot (E)">Get off</button><button id="letGoBtn" title="Let go and leave your horse here (Q)" hidden>Let go</button></div>
   <div class="hudrow" id="personSel" role="group" aria-label="Rider"><span class="lbl">Rider</span><button data-p="0">Mélienette</button><button data-p="1">Nanou</button></div>
 </div>
+<div id="dock">
+<div id="breeds"><button class="arr" data-d="-1" title="Previous animal (Shift+Tab)" aria-label="Previous animal">‹</button><button class="cur" title="Choose your animal (Tab for the next one)" aria-haspopup="true" aria-expanded="false"></button><button class="arr" data-d="1" title="Next animal (Tab)" aria-label="Next animal">›</button><div class="list" hidden></div></div>
 <div id="toast"></div>
+</div>
 <div id="env"><button id="timeBtn" title="Time of day (T)">Day</button><button id="wxBtn" title="Weather (Y)">Clear</button><button id="wxAutoBtn" aria-pressed="true">Auto weather</button></div>
 <div id="stride" aria-hidden="true"><div class="lbl"></div><div class="bar"><div class="zone"></div><div class="mark"></div></div></div>
 <div id="touch">
