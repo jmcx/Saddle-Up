@@ -4389,7 +4389,7 @@ Object.assign(SU, {
   gfx: Object.assign(gfx, { grass, sun, GRASS_N, herd }),     // for js/features/perf.js (quality governor, rig batching)
   util: { clamp, lerp, damp, smooth, TAU },
   world: { groundH, colliders, walls, fences, haySpots, roofs, interiors, stallBoxes, places: PLACES, STABLE, TRAIL, COURSE, PONY_ARENA, MEADOW, SKY_START, SPACE, floorH, JOUST },
-  horses, BREEDS, PERSONS, buildHorse, buildPerson, newRigState, updateRig, horseOf, poseStanding, score,
+  horses, BREEDS, PERSONS, courses: COURSES, buildHorse, buildPerson, newRigState, updateRig, horseOf, poseStanding, score,
   // where you are standing (on foot) or sitting (riding), in world coordinates
   personPos(out = {}) { const P = player; if (P.mode === 'free' || P.mode === 'toTake') { out.x = P.x; out.z = P.z; } else { P.group.getWorldPosition(_pp); out.x = _pp.x; out.z = _pp.z; } return out; },
   camFocus: () => ({ ...camFocus() }),
