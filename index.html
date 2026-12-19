@@ -800,7 +800,8 @@ const roofs = [];            // roofs fade out when you ride inside: { mesh, reg
 const interiors = [];        // world-space floor areas under a roof (camera stays inside these)
 const stallBoxes = [];       // box interiors for the resident horses: { x, z, yaw, hay }
 // the giraffe is too tall for a box and the unicorn needs room for its wings: they live on the grass either side of the drive, outside the gateway
-const OUT_HOMES = [{ name: 'Acacia', x: STABLE.x + 43, z: STABLE.z - 17, yaw: 0, hay: null }, { name: 'Stardust', x: STABLE.x + 43, z: STABLE.z + 3, yaw: Math.PI, hay: null }];
+const OUT_HOMES = [{ name: 'Acacia', x: STABLE.x + 43, z: STABLE.z - 17, yaw: 0, hay: null }, { name: 'Stardust', x: STABLE.x + 43, z: STABLE.z + 3, yaw: Math.PI, hay: null },
+  { name: 'Ember', x: STABLE.x + 54, z: STABLE.z + 14, yaw: -Math.PI / 2, hay: null }];
 const homeOf = (i) => stallBoxes[i] ?? OUT_HOMES[i - stallBoxes.length];
 const PLACES = {};           // named spots in the yard, in world coordinates, for the feature modules (SU.world.places)
 (() => {
@@ -1856,11 +1857,21 @@ const BREEDS = [
     mane: 'long', maneL: 2.0, forelock: 1.7, tail: 'full', tailL: 1.35, tailW: 1.2, feather: false, pattern: null,
     wings: 0xfbf8ff, horn: 0xf0c75e,
   },
+  {
+    // wingStyle 'bat': skin stretched between long fingers · horns: two swept-back horns · tail 'dragon': thick, with a spade at the tip
+    name: 'Dragon', kind: 'Dragon', desc: 'Green scales, horns and big wings',
+    S: 1.08, k: 1, kw: 1.1, bodyW: 1.08, bodyH: 1.04, neckL: 1.2, neckW: 1.1, headS: 1.18, headL: 1.1, earL: 0.5, earW: 0.8, speed: 1.05,
+    coat: 0x3f9a4c, top: 0.1, points: 0x2c7a3c, hair: 0x1d5a35, muzzle: 0x2a5d36, hoof: 0x23281f, sheen: 0xb9f5a8,
+    blaze: null, socks: [false, false, false, false],
+    mane: 'spikes', maneL: 1.5, forelock: 0, tail: 'dragon', tailL: 1.75, tailW: 1, feather: false, pattern: 'dragon',
+    wings: 0xe0672c, wingStyle: 'bat', horns: 0xeadfc2,
+  },
 ];
 
 function noise3(x, y, z) {
   return Math.sin(x * 1.7 + Math.sin(z * 1.3)) * Math.sin(y * 2.1 + Math.sin(x * 0.9)) * Math.sin(z * 1.9 + Math.sin(y * 1.1));
 }
+const _belly = new THREE.Color(0xe8d887);
 const _white = new THREE.Color(WHITE), _light = new THREE.Color(0xddd5ca), _dark = new THREE.Color(0x3e342e), _patch = new THREE.Color(0x9c5a2b), _p = new V3();
 const PATTERNS = {
   pinto(out, p) {
@@ -1884,6 +1895,11 @@ const PATTERNS = {
       if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) f2 = d;
     }
     out.lerp(_patch, 0.94 * smooth(clamp((f2 - f1 - 0.06) / 0.07, 0, 1)) * (part === 'body' && sa < -0.6 ? 0.45 : 1));
+  },
+  // dragon: a pale yellow belly and mottled scales
+  dragon(out, p, part, sa) {
+    out.multiplyScalar(0.84 + 0.24 * smooth(clamp(noise3(p.x * 23 + 1.3, p.y * 21 + 0.4, p.z * 22 + 2.2) + 0.5, 0, 1)));
+    if ((part === 'body' || part === 'neck') && sa < 0) out.lerp(_belly, 0.9 * smooth(clamp((-sa - 0.3) / 0.35, 0, 1)));
   },
   donkey(out, p, part, sa) {
     if (part === 'body' || part === 'neck' || part === 'leg') {
@@ -2048,15 +2064,19 @@ function buildHorse(B, opts = {}) {
     const p = new V3(), d = new V3(), tan = new V3(), n = new V3(), dir = new V3(), side = new V3(1, 0, 0);
     const q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), m = new THREE.Matrix4();
     const style = B.mane;
-    const per = style === 'flat' ? 2 : 3;
+    const spikes = style === 'spikes', per = spikes ? 1 : style === 'flat' ? 2 : 3;
     for (let i = 0; i < 70; i++) {
+      if (spikes && i % 6) continue;
       const t = 0.1 + 0.86 * (i / 69);
       P.getPoint(t, p); D.getPoint(t, d); P.getTangent(t, tan); tan.x = 0; tan.normalize();
       n.crossVectors(tan, side).normalize();
       const crest = p.clone().addScaledVector(n, d.y * 0.93);
       for (let j = 0; j < per; j++) {
         let len, rad;
-        if (style === 'upright') {
+        if (spikes) {
+          len = 0.1 * B.maneL * (0.75 + 0.25 * Math.sin(t * Math.PI)); rad = 0.05;
+          dir.copy(n).addScaledVector(tan, -0.35).normalize();
+        } else if (style === 'upright') {
           len = (0.06 + Math.random() * 0.035) * B.maneL; rad = 0.02;
           dir.set((Math.random() - 0.5) * 0.35, 0, 0).addScaledVector(n, 1).addScaledVector(tan, 0.15).normalize();
         } else {
@@ -2065,11 +2085,12 @@ function buildHorse(B, opts = {}) {
           dir.set(0, 0, 0).addScaledVector(side, -out).addScaledVector(n, style === 'long' ? -0.55 : -0.75).addScaledVector(tan, -0.25 - Math.random() * 0.2).normalize();
         }
         const g = new THREE.ConeGeometry(rad, len, 5, 1);
-        g.rotateX(Math.PI); g.translate(0, -len / 2, 0); g.scale(style === 'upright' ? 0.6 : 0.4, 1, 1);
+        g.rotateX(Math.PI); g.translate(0, -len / 2, 0); g.scale(spikes ? 0.35 : style === 'upright' ? 0.6 : 0.4, 1, 1);
         q.setFromUnitVectors(new V3(0, -1, 0), dir);
-        q2.setFromAxisAngle(dir, (Math.random() - 0.5) * 0.6); q.premultiply(q2);
+        q2.setFromAxisAngle(dir, spikes ? 0 : (Math.random() - 0.5) * 0.6); q.premultiply(q2);
         const base = crest.clone().addScaledVector(tan, (Math.random() - 0.5) * 0.02);
-        if (style !== 'upright') base.addScaledVector(side, -0.012 - j * 0.012);
+        if (spikes) base.copy(crest).addScaledVector(n, -0.03);
+        else if (style !== 'upright') base.addScaledVector(side, -0.012 - j * 0.012);
         else base.addScaledVector(n, -0.02);
         m.compose(base, q, new V3(1, 1, 1));
         g.applyMatrix4(m); locks.push(g);
@@ -2094,17 +2115,17 @@ function buildHorse(B, opts = {}) {
   // tail
   const tailSegs = [];
   {
-    const tuft = B.tail === 'tuft';
+    const dragon = B.tail === 'dragon', tuft = B.tail === 'tuft' || dragon;
     const lens = [0.11, 0.1, 0.11, 0.11, 0.11, 0.11, 0.1, 0.09].map(l => l * B.tailL);
-    const wid = (tuft ? [0.045, 0.034, 0.028, 0.025, 0.024, 0.026, 0.045, 0.06, 0.025] : [0.05, 0.055, 0.07, 0.08, 0.085, 0.08, 0.065, 0.045, 0.02])
+    const wid = (dragon ? [0.1, 0.095, 0.085, 0.074, 0.062, 0.05, 0.04, 0.03, 0.022] : tuft ? [0.045, 0.034, 0.028, 0.025, 0.024, 0.026, 0.045, 0.06, 0.025] : [0.05, 0.055, 0.07, 0.08, 0.085, 0.08, 0.065, 0.045, 0.02])
       .map((w, i) => i === 0 ? w : w * B.tailW);
     let parent = new THREE.Group(); parent.position.set(0, 1.40, -0.93 * BL); body.add(parent);
     for (let i = 0; i < lens.length; i++) {
       const g = new THREE.Group();
       if (i > 0) g.position.y = -lens[i - 1];
       parent.add(g);
-      const coatSeg = tuft ? i < 5 : i === 0;
-      const c0 = coatSeg ? (i === 0 ? COAT_D : B.coat) : B.hair, c1 = tuft && i < 4 ? B.coat : B.hair;
+      const coatSeg = dragon || (tuft ? i < 5 : i === 0);
+      const c0 = coatSeg ? (i === 0 ? COAT_D : B.coat) : B.hair, c1 = dragon || (tuft && i < 4) ? B.coat : B.hair;
       g.add(mk(loft([
         { p: [0, 0.03, 0], w: wid[i] * 0.7, h: wid[i] * 0.7, c: c0 },
         { p: [0, 0, 0], w: wid[i], h: wid[i] * 0.8, c: c0 },
@@ -2113,6 +2134,7 @@ function buildHorse(B, opts = {}) {
       ], { radial: 16, steps: 6 }), coatSeg ? coatMat : hairMat));
       tailSegs.push(g); parent = g;
     }
+    if (dragon) { const sp = mk(new THREE.ConeGeometry(0.085, 0.2, 4, 1).rotateX(Math.PI).scale(1, 1, 0.3), hairMat); sp.position.y = -lens[lens.length - 1] - 0.08; parent.add(sp); }
   }
 
   // legs
@@ -2234,10 +2256,31 @@ function buildHorse(B, opts = {}) {
     const pts = []; for (let i = 0; i <= 18; i++) { const u = i / 18; pts.push(new THREE.Vector2(0.001 + 0.024 * (1 - u) * (1 + 0.2 * Math.sin(u * 30)), u * 0.36)); }
     const horn = mk(new THREE.LatheGeometry(pts, 10), hornMat); horn.position.set(0, 0.07, 0.075 * HL); horn.rotation.x = 0.18; head.add(horn);
   }
+  // dragon: two horns swept back behind the ears
+  if (B.horns) {
+    const hornMat = mkMat({ color: B.horns, roughness: 0.4, sheen: 0.6 }); mats.push(hornMat);
+    for (const sx of [1, -1]) { const o = mk(new THREE.ConeGeometry(0.024, 0.2, 8, 1).translate(0, 0.1, 0), hornMat); o.position.set(sx * 0.045, 0.07, -0.005); o.rotation.set(-0.95, 0, -sx * 0.3); head.add(o); }
+  }
   // wings: an inner part at the shoulder and an outer part that folds back on it. Built open, lying flat, feathers pointing back;
   // updateRig folds them along the flanks on the ground and beats them in the air
   let wings = null;
-  if (B.wings) {
+  if (B.wings && B.wingStyle === 'bat') {
+    // skin between an arm and three long fingers, lying flat in x-z like the feathered wing so the same folding and beating fits
+    const wingMat = mkMat({ color: B.wings, roughness: 0.6, sheen: 0.6, sheenRoughness: 0.5, side: THREE.DoubleSide }); mats.push(wingMat);
+    const skin = (pts) => new THREE.ShapeGeometry(new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, z)))).rotateX(Math.PI / 2);
+    const bone = (x0, z0, x1, z1, r) => { const len = Math.hypot(x1 - x0, z1 - z0); return new THREE.CylinderGeometry(r * 0.55, r, len, 6).translate(0, len / 2, 0).rotateX(Math.PI / 2).rotateY(Math.atan2(x1 - x0, z1 - z0)).translate(x0, 0.004, z0); };
+    const LA = 1.0, LB = 1.3;
+    wings = [1, -1].map(sx => {
+      const root = new THREE.Group(); root.rotation.order = 'YZX'; root.position.set(sx * 0.26 * BW, 1.38, 0.42 * BL); body.add(root);
+      root.add(mk(mergeGeometries([bone(0, 0, sx * LA, 0.06, 0.034),
+        skin([[0, 0.02], [sx * LA, 0.06], [sx * LA, -0.9], [sx * LA * 0.66, -0.66], [sx * LA * 0.33, -0.72], [0, -0.42]])]), wingMat));
+      const tip = new THREE.Group(); tip.position.set(sx * LA, 0, 0.06); root.add(tip);
+      const F = [[sx * LB, -0.12], [sx * LB * 0.8, -0.82], [sx * LB * 0.36, -1.08]];
+      tip.add(mk(mergeGeometries([...F.map(([x, z]) => bone(0, 0, x, z, 0.026)), new THREE.ConeGeometry(0.022, 0.12, 6, 1).rotateX(Math.PI / 2).translate(0, 0.004, 0.07),
+        skin([[0, 0], F[0], [sx * LB * 0.86, -0.5], F[1], [sx * LB * 0.58, -0.8], F[2], [sx * LB * 0.16, -0.8], [0, -0.96]])]), wingMat));
+      return { sx, root, tip };
+    });
+  } else if (B.wings) {
     const wingMat = mkMat({ color: B.wings, roughness: 0.55, sheen: 1, sheenRoughness: 0.4, sheenColor: new THREE.Color(0xffd6ee) }); mats.push(wingMat);
     const feather = (x, len, wid, out, drop) => new THREE.SphereGeometry(1, 8, 5).scale(wid, 0.014, len / 2).translate(0, 0, -len / 2).rotateX(drop).rotateY(-out).translate(x, 0, 0);
     const LA = 0.8, LB = 0.95;
@@ -2746,6 +2789,12 @@ function neigh(B, vol = 1, pan = 0) {
   if (!audioOk() || vol < 0.02) return;
   if (B.kind === 'Donkey') return bray(vol, pan);
   if (B.kind === 'Giraffe') return snort(B, vol);              // giraffes hardly have a voice
+  if (B.kind === 'Dragon') {                                   // a low rumbling roar
+    const t0 = actx.currentTime + 0.03;
+    noiseHit(t0, { type: 'lowpass', freq: 190, q: 3, peak: 0.6 * vol, attack: 0.18, decay: 0.9, pan });
+    noiseHit(t0 + 0.1, { type: 'bandpass', freq: 420, q: 1.5, peak: 0.22 * vol, attack: 0.25, decay: 0.7, pan });
+    return;
+  }
   const t = actx.currentTime + 0.03, p = 1 / Math.pow(B.S, 0.7), dur = 1.25;
   const out = actx.createGain(); out.gain.value = 0;
   out.gain.setValueAtTime(0.0001, t); out.gain.exponentialRampToValueAtTime(0.22 * vol, t + 0.06);
@@ -2891,7 +2940,7 @@ setGait(0);
 // animal picker: one small chip shows who you are with. ‹ › (or Tab / Shift+Tab) go round the animals; a click on the name opens the list
 const breedBox = document.getElementById('breeds'), pickCur = breedBox.querySelector('.cur'), pickList = breedBox.querySelector('.list');
 const swatchOf = (b) => {
-  const a = '#' + new THREE.Color(b.coat).getHexString(), c = '#' + new THREE.Color(b.pattern === 'pinto' ? WHITE : b.pattern === 'giraffe' ? 0x9c5a2b : b.hair).getHexString();
+  const a = '#' + new THREE.Color(b.coat).getHexString(), c = '#' + new THREE.Color(b.pattern === 'pinto' ? WHITE : b.pattern === 'giraffe' ? 0x9c5a2b : b.wingStyle ? b.wings : b.hair).getHexString();
   return `<span class="sw" style="background:linear-gradient(135deg, ${a} 55%, ${c} 55%)"></span>`;
 };
 const showList = (on) => { pickList.hidden = !on; pickCur.setAttribute('aria-expanded', String(on)); };
@@ -2964,7 +3013,24 @@ let st; // the player's horse state (created once the terrain exists, see newRig
 
 // ---------------------------------------------------------------- jumping
 const GRAV = 9.8, PREP_T = 0.2, LAND_T = 0.32;
-const FLY_MAX = 55;                               // how high above the ground a winged animal can climb (m)
+// Flying goes all the way up to space. Below SPACE.sky it is ordinary flight; between there and SPACE.floor the climb turns into
+// a fast rush upwards (and letting go drops you back quickly); above SPACE.floor you are in space: letting go sinks gently and then
+// floats at the floor, so you never fall out by accident (fly.down = true goes back through it, see js/features/space.js).
+// SPACE.platforms are things up there you can land and walk on: squashed balls { x, y, z, r, h } (h: how high the dome is at its middle).
+const SPACE = { sky: 45, fade: 85, floor: 150, top: 400, platforms: [], start: null };
+const FLY_MAX = SPACE.top;                        // how high above the ground a winged animal can climb (m)
+// the ground under (x, z) for something at height y: a platform it is on or above, else the terrain
+function floorH(x, z, y) {
+  let g = groundH(x, z);
+  if (y > g + 30) for (const p of SPACE.platforms) {
+    const d2 = (x - p.x) * (x - p.x) + (z - p.z) * (z - p.z), rr = p.r * p.r * 0.66;
+    if (d2 > rr) continue;
+    const top = p.y + p.h * Math.sqrt(1 - d2 / (p.r * p.r));
+    if (top <= y + 0.9 && top > g) g = top;
+  }
+  return g;
+}
+const altitude = (s) => s.rootY - groundH(s.x, s.z);
 const jumpHeight = (B, v) => lerp(0.7, 1.15, clamp(v / B.speed / 9.5, 0, 1)) * B.S * (0.7 + 0.3 * B.k);
 function startJump() {
   if (st.jump || st.fly || st.rear || !H || onFoot() || st.stun > 0 || st.speed < -0.05) return;
@@ -3034,6 +3100,7 @@ function crash(hit, v, air) {
 // pushes the horse out of anything it overlaps and reports the first blocking contact
 function checkCollisions(dt) {
   const B = H.B, S = B.S, J = st.jump;
+  if (altitude(st) > 30) return;                              // far above everything
   const fx = Math.sin(st.yaw), fz = Math.cos(st.yaw);
   const FL = st.fly, air = !!(J && J.state === 'air') || !!FL;
   const tuck = 0.3 * S * B.k;                                 // hooves tuck up while airborne
@@ -3134,6 +3201,7 @@ const COURSES = [
   { key: 'stable', name: 'Stable yard' },
   { key: 'trail', name: 'Trail course' },
   { key: 'sky', name: 'Sky course' },       // rings in the air for the animal with wings (js/features/sky.js)
+  { key: 'space', name: 'Space course' },   // far above the clouds: gates, planets and flying saucers (js/features/space.js)
 ];
 const SKY_START = { x: STABLE.x + 60, z: STABLE.z - 7, yaw: Math.PI / 2 };   // on the grass outside the yard's gateway, facing east
 let courseIdx = 0;
@@ -3141,7 +3209,7 @@ function resetCourse(msg = 'Course reset') {
   fences.forEach(f => { resetFence(f); f.faultT = 99; f.side = 0; f.clipped = false; });
   if (player && player.mode !== 'ride') { if (!player.horse) scene.remove(player.group); seatPerson(player, H); onModeChanged(); }
   score.clears = score.faults = 0; updateScore();
-  placeAtStart(); st.speed = 0; st.jump = null; st.fly = null; st.rear = null; st.eatHay = null; st.stun = 0; st.rvx = st.rvz = 0; st.rootY = groundH(st.x, st.z); setGait(0);
+  placeAtStart(); st.speed = 0; st.jump = null; st.fly = null; st.rear = null; st.eatHay = null; st.stun = 0; st.rvx = st.rvz = 0; st.rootY = COURSES[courseIdx].key === 'space' && SPACE.start ? SPACE.start.y : groundH(st.x, st.z); setGait(0);
   toast(msg, 'info');
   SU.emit('reset');
 }
@@ -3151,6 +3219,7 @@ function setCourse(i) {
   const C = COURSES[courseIdx];
   document.getElementById('courseBtn').innerHTML = `Course: <b>${C.name}</b>`;
   if (C.key === 'sky' && !H.B.wings) { const u = horses.find(h => h.B.wings); if (u) switchToHorse(u.i); }   // the sky needs wings
+  if (C.key === 'space' && !H.B.wings) { const u = horses.find(h => h.B.kind === 'Dragon') ?? horses.find(h => h.B.wings); if (u) switchToHorse(u.i); }
   resetCourse(C.key === 'pony' && H.B.kind !== 'Pony' ? 'Pony arena · pick a pony (Tab)' : C.key === 'sky' ? `Sky course · hold ${document.body.classList.contains('touch') ? 'Fly' : 'Space'} to fly` : C.name);
 }
 // start on the track, lined up 14 m before the course's first fence
@@ -3159,6 +3228,12 @@ function placeAtStart() {
     // just inside the gateway, facing the seesaw and the slalom
     st.x = TRAIL.x + TRAIL.hx - 4; st.z = TRAIL.z; st.yaw = -Math.PI / 2; st.prevX = st.x; st.prevZ = st.z;
     camState.yaw = st.yaw; camState.pos.set(st.x - Math.sin(st.yaw) * 7, TRAIL.y + 2.5, st.z - Math.cos(st.yaw) * 7);
+    return;
+  }
+  if (COURSES[courseIdx].key === 'space' && SPACE.start) {
+    const S0 = SPACE.start;
+    st.x = S0.x; st.z = S0.z; st.yaw = S0.yaw; st.prevX = st.x; st.prevZ = st.z;
+    camState.yaw = st.yaw; camState.pos.set(st.x - Math.sin(st.yaw) * 7, S0.y + 2.5, st.z - Math.cos(st.yaw) * 7);
     return;
   }
   if (COURSES[courseIdx].key === 'sky') {
@@ -3192,7 +3267,7 @@ function updateRig(R, s, ctl, dt, time) {
   const k = B.k, SM = B.speed, S = B.S;
   // --- locomotion
   s.stun = Math.max(0, s.stun - dt);
-  const wet = !s.fly && inWater(s.x, s.z);
+  const wet = !s.fly && inWater(s.x, s.z) && altitude(s) < 5;
   let target = s.stun > 0 || s.rear || s.kick ? 0 : ctl.target;
   // rearing: rise onto the hind legs, stay up while Space is held, then come back down
   let rw = 0;
@@ -3256,8 +3331,12 @@ function updateRig(R, s, ctl, dt, time) {
   if (FL) {
     FL.t += dt;
     if (!FL.ext) {                                               // ext: someone else's animal, its height comes over the network
-      const room = clamp((groundH(s.x, s.z) + FLY_MAX - s.rootY) / 6, 0, 1);       // the climb eases off under the ceiling
-      FL.vy = damp(FL.vy, ctl.rearHeld && s.stun <= 0 ? 5.5 * room : -2.8, 2.2, dt);
+      const alt = altitude(s), room = clamp((FLY_MAX - alt) / 6, 0, 1);            // the climb eases off under the ceiling
+      const rush = alt >= SPACE.floor ? 0 : smooth(clamp((alt - SPACE.sky) / 30, 0, 1));
+      if (FL.down && alt < SPACE.fade) FL.down = false;
+      const up = alt >= SPACE.floor ? 6.5 * room : lerp(5.5, 17, rush);
+      const down = FL.down ? -22 : alt >= SPACE.floor ? -2.8 * clamp((alt - SPACE.floor - 1) / 8, 0, 1) : -lerp(2.8, 10, rush);
+      FL.vy = damp(FL.vy, ctl.rearHeld && s.stun <= 0 && !FL.down ? up : down, 2.2, dt);
     }
     FL.pitch = damp(FL.pitch ?? 0, clamp(-FL.vy * 0.05, -0.26, 0.15), 4, dt);
     jPitch = FL.pitch; jNeck = -0.08 + FL.pitch * 0.3; jW = 0.7; jTail = 0.3; jCrouch = 0;
@@ -3270,7 +3349,7 @@ function updateRig(R, s, ctl, dt, time) {
   if (ctl.player) checkCollisions(dt);
   J = s.jump;
   // --- height over the ground: landing, and stepping off drops
-  const gHere = groundH(s.x, s.z);
+  const gHere = FL && FL.down ? groundH(s.x, s.z) : floorH(s.x, s.z, s.rootY);      // on the way back to Earth nothing up there catches you
   if (FL) {
     if (!FL.ext) {
       s.rootY += FL.vy * dt;
@@ -3291,6 +3370,8 @@ function updateRig(R, s, ctl, dt, time) {
         if (inWater(s.x, s.z)) splashSound(1);
       }
     } else s.rootY = alt;
+  } else if (!J && B.wings && s.rootY - gHere > 4) {
+    s.fly = FL = { vy: 0, t: 0, pitch: 0 };                    // a winged animal that walks off the edge of something high just flies
   } else if (!J && s.rootY - gHere > 0.25 * S) {
     s.jump = J = { state: 'air', t: 0, y: 0, vy: 0, base: s.rootY, T: 0.55, h: 0, fall: true };   // walked off a drop
   } else s.rootY = gHere;
@@ -3300,7 +3381,7 @@ function updateRig(R, s, ctl, dt, time) {
   }
   const airborne = !!(J && J.state === 'air') || !!FL;
   const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
-  const slopeT = airborne ? 0 : -Math.atan2(groundH(s.x + fx * 0.9 * S, s.z + fz * 0.9 * S) - groundH(s.x - fx * 0.9 * S, s.z - fz * 0.9 * S), 1.8 * S) * 0.75;
+  const slopeT = airborne ? 0 : -Math.atan2(floorH(s.x + fx * 0.9 * S, s.z + fz * 0.9 * S, s.rootY) - floorH(s.x - fx * 0.9 * S, s.z - fz * 0.9 * S, s.rootY), 1.8 * S) * 0.75;
   s.slope = damp(s.slope, slopeT, 8, dt);
   horse.position.set(s.x, s.rootY, s.z);
   horse.rotation.y = s.yaw;
@@ -3364,7 +3445,7 @@ function updateRig(R, s, ctl, dt, time) {
     // follow the ground under each hoof
     if (!airborne) {
       const lx = L.x * S, lz = (L.nz + L.z) * S;
-      L.y += (groundH(s.x + cy * lx + sy * lz, s.z - sy * lx + cy * lz) - s.rootY) / S;
+      L.y += (floorH(s.x + cy * lx + sy * lz, s.z - sy * lx + cy * lz, s.rootY) - s.rootY) / S;
     }
     const inStance = p < G.d;
     if (inStance && !L.prevSt && refV > 0.25 && !FL && !(J && J.state !== 'land')) footfall(R, s, L, i, ctl, refV, wg);
@@ -3679,6 +3760,7 @@ function updateAutoWeather(dt) {
   toast({ Clear: 'The sky is clearing', Cloudy: 'Clouds rolling in', Rain: 'Rain is coming', Fog: 'Fog is settling in' }[WEATHERS[w].name], 'info');
 }
 const LIGHT_REF = (() => { const T = TIMES[1]; return 0.42 * T.sunI * new V3(...T.sun).normalize().y + 0.55 * T.hemiI; })();
+const SPACE_TOP = new THREE.Color(0x02030c), SPACE_HOR = new THREE.Color(0x0a1030);
 function updateEnv(dt) {
   const k = 1 - Math.exp(-envRate * dt);
   for (const key in envTgt) {
@@ -3689,9 +3771,12 @@ function updateEnv(dt) {
   sunDir.copy(e.sun);
   sun.color.copy(e.sunCol); sun.intensity = e.sunI;
   hemi.color.copy(e.sky); hemi.groundColor.copy(e.gnd); hemi.intensity = e.hemiI;
-  sky.material.uniforms.top.value.copy(e.top);
-  FOG.copy(e.hor); scene.fog.color.copy(FOG); scene.fog.near = e.near; scene.fog.far = e.far;
-  const gu = grass.material.uniforms; gu.fogNear.value = e.near; gu.fogFar.value = e.far;
+  // on the way up to space the sky turns dark and the haze thins out, whatever the weather below
+  const sk = SPACE.k = st ? smooth(clamp((altitude(st) - SPACE.fade) / (SPACE.floor - 10 - SPACE.fade), 0, 1)) : 0;
+  const near = lerp(e.near, 500, sk), far = lerp(e.far, 1400, sk);
+  sky.material.uniforms.top.value.copy(e.top).lerp(SPACE_TOP, sk);
+  FOG.copy(e.hor).lerp(SPACE_HOR, sk); scene.fog.color.copy(FOG); scene.fog.near = near; scene.fog.far = far;
+  const gu = grass.material.uniforms; gu.fogNear.value = near; gu.fogFar.value = far;
   renderer.toneMappingExposure = e.exp;
   const li = (0.42 * e.sunI * Math.max(0.03, e.sun.y) + 0.55 * e.hemiI) / LIGHT_REF;
   gu.uLight.value.copy(e.sky).lerp(e.sunCol, 0.5).multiplyScalar(li);
@@ -3699,8 +3784,8 @@ function updateEnv(dt) {
   groundMat.color.setScalar(lerp(1, 0.66, e.wet)); groundMat.roughness = lerp(1, 0.62, e.wet);
   trackMat.color.set(0x9c8462).multiplyScalar(lerp(1, 0.62, e.wet)); trackMat.roughness = lerp(1, 0.4, e.wet);
   puddleMat.opacity = 0.85 * clamp((e.wet - 0.3) / 0.7, 0, 1);
-  rainFx.mat.opacity = 0.55 * e.rain;
-  rainFx.lines.visible = e.rain > 0.02;
+  rainFx.mat.opacity = 0.55 * e.rain * (1 - sk);
+  rainFx.lines.visible = e.rain * (1 - sk) > 0.02;
 }
 
 // rain streaks in a box that follows the camera
@@ -3886,7 +3971,7 @@ function answerNeigh() {
   if (d < 90 && Math.random() < 0.6) setTimeout(() => neigh(h.R.B, clamp(1 - d / 90, 0.1, 1) * 0.45, panOf(h.R.root.position)), 1300 + Math.random() * 900);
 }
 
-// ---------------------------------------------------------------- the animals you can ride: five live in a box in the stable, two outside (OUT_HOMES)
+// ---------------------------------------------------------------- the animals you can ride: five live in a box in the stable, three outside (OUT_HOMES)
 const horses = BREEDS.map((B, i) => {
   const box = homeOf(i);
   const R = buildHorse(B); scene.add(R.root);
@@ -3994,6 +4079,7 @@ function actionE() {
   }
   if (P.mode !== 'ride' && P.mode !== 'lead') return;
   if (st.fly) { toast('Land first: let go of Space to glide down', 'info'); return; }
+  if (altitude(st) > 30) { toast('You can only get off on the ground', 'info'); return; }
   if (st.jump) { pendingAction = actionE; return; }    // mid-jump: do it as soon as you land
   if (P.mode === 'lead') for (const g of SU.guards.mount) { const msg = g(horseOf(H)); if (msg) { toast(msg, 'warn'); return; } }
   brakeHorse();
@@ -4070,7 +4156,7 @@ function collidePerson(P) {
     if (Math.abs(lx) < f.L && Math.abs(lz) < f.D + r) { const sg = lz >= 0 ? 1 : -1, pen = f.D + r - Math.abs(lz); P.x += f.az.x * sg * pen; P.z += f.az.z * sg * pen; }
   }
 }
-// switch straight to another animal (the picker, Tab, 1–7): the one you were with goes back to its box
+// switch straight to another animal (the picker, Tab, 1–8): the one you were with goes back to its box
 function switchToHorse(i) {
   const h = horses[i], P = player;
   if (P.horse === h.R) return;
@@ -4135,7 +4221,7 @@ function camFocus() {
     f.x = P.x; f.z = P.z; f.yaw = P.yaw; f.speed = P.speed; f.base = f.rootY = groundH(P.x, P.z); f.h = 1.25 * P.size; f.scale = 0.62;
     return f;
   }
-  f.x = st.x; f.z = st.z; f.yaw = st.yaw; f.speed = st.speed; f.base = st.fly ? st.rootY : lerp(groundH(st.x, st.z), st.rootY, 0.6); f.rootY = st.rootY;
+  f.x = st.x; f.z = st.z; f.yaw = st.yaw; f.speed = st.speed; f.base = st.fly ? st.rootY : lerp(floorH(st.x, st.z, st.rootY), st.rootY, 0.6); f.rootY = st.rootY;
   f.h = (1.25 - 0.3 * st.graze) * H.B.S * (0.6 + 0.4 * H.B.k); f.scale = 0.45 + 0.55 * H.B.S;
   return f;
 }
@@ -4272,7 +4358,7 @@ Object.assign(SU, {
   THREE, mergeGeometries, scene, camera, renderer, clock, MOBILE,
   gfx: Object.assign(gfx, { grass, sun, GRASS_N, herd }),     // for js/features/perf.js (quality governor, rig batching)
   util: { clamp, lerp, damp, smooth, TAU },
-  world: { groundH, colliders, walls, fences, haySpots, roofs, interiors, stallBoxes, places: PLACES, STABLE, TRAIL, COURSE, PONY_ARENA, MEADOW, SKY_START },
+  world: { groundH, colliders, walls, fences, haySpots, roofs, interiors, stallBoxes, places: PLACES, STABLE, TRAIL, COURSE, PONY_ARENA, MEADOW, SKY_START, SPACE, floorH },
   horses, BREEDS, PERSONS, buildHorse, buildPerson, newRigState, updateRig, horseOf, poseStanding, score,
   // where you are standing (on foot) or sitting (riding), in world coordinates
   personPos(out = {}) { const P = player; if (P.mode === 'free' || P.mode === 'toTake') { out.x = P.x; out.z = P.z; } else { P.group.getWorldPosition(_pp); out.x = _pp.x; out.z = _pp.z; } return out; },
@@ -4288,7 +4374,7 @@ Object.defineProperties(SU, {
   course: { get: () => COURSES[courseIdx].key },
 });
 // each feature is a module exporting init(SU); a feature that fails to load never takes the game down with it
-const FEATURES = ['ui', 'galop', 'care', 'safety', 'figures', 'pasture', 'perf', 'multi', 'chrono', 'sky'];
+const FEATURES = ['ui', 'galop', 'care', 'safety', 'figures', 'pasture', 'perf', 'multi', 'chrono', 'sky', 'space'];
 SU.ready = (async () => {
   for (const name of FEATURES) {
     try { const m = await import(`./js/features/${name}.js`); if (m.init) await m.init(SU); SU.features[name] ??= true; }
