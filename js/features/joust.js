@@ -4,8 +4,13 @@
 //   rings     five hanging rings, each smaller than the last: spear them on the lance tip
 //   quintain  a shield on a turning arm, three passes: hit it near the centre, and not at a walk or the sandbag catches you
 //   joust     four passes against a computer knight; a lance broken on the shield scores 3, on the chest 2, on the arm 1
+//   duel      the same four passes against a friend of a shared game (js/features/multi.js), who starts from the other end
 // What makes it hard is what makes the real thing hard: the horse drifts away from the oncoming rider, the lowered lance gets
 // heavy and starts to sway, the tip bounces with the gallop, and it all has to come together in a few seconds.
+//
+// The duel: each player judges their own lance on their own screen, against the friend as they see them, and tells the other
+// the result. Both lances can score on the same pass, so the two screens never have to agree on who was where. Everyone at the
+// lists also sends their lance (15 times a second), so friends see each other's helm, shield and lance.
 //
 // For a computer (mouse and keyboard). The scenery is one merged mesh; everything else is hidden and idle away from the lists.
 const L = 3.35;                       // lance, armpit to tip (m)
@@ -23,6 +28,9 @@ export function init(SU) {
   const { clamp, lerp, smooth } = SU.util, { el } = SU.ui, V3 = THREE.Vector3;
   // heading north (+z) your left hand is at +x: the tilt is at J.x, your lane just west of it, the knight's just east
   const y0 = J.y, TX = J.x, PX = J.x - J.lane, KX = J.x + J.lane, Z0 = J.z - J.len / 2, Z1 = J.z + J.len / 2;
+  // a duel is ridden from both ends: d = 1 heads north from the south end, d = -1 heads south; the tilt is on the left either way
+  const laneX = (d) => TX - d * J.lane, startZ = (d) => d > 0 ? Z0 + 2 : Z1 - 2, along = (z, d) => d > 0 ? z - Z0 : Z1 - z;
+  const multi = SU.features.multi && SU.features.multi !== true ? SU.features.multi : null;
   const TGT_X = PX + 1.5;             // where rings and the quintain's shield hang: where the knight's shield passes
 
   // ------------------------------------------------------------------ geometry helpers (vertex colours: one material for everything)
@@ -104,13 +112,13 @@ export function init(SU) {
   function standQuintain(h) { Q.y = h; qPost.scale.y = h - y0; qArm.position.set(QX, h, QZ); }
 
   // ---- lances (the origin is the armpit, +z the tip; the front half disappears when it breaks)
-  function makeLance(a, b) {
+  function makeLance(a, b, parent = live) {
     const g = new THREE.Group(), seg = (z0, z1, r0, r1, c) => [cyl(r1, r0, z1 - z0, 8), c, 0, 0, (z0 + z1) / 2, alongZ];
     const rearP = [seg(-0.75, 0.25, 0.034, 0.03, a), [cone(0.12, 0.2, 14), b, 0, 0, 0.36, alongZ]], frontP = [];
     for (let i = 0; i < 8; i++) { const z0 = 0.46 + i * 0.36, z1 = z0 + 0.36, r0 = lerp(0.03, 0.017, i / 8), r1 = lerp(0.03, 0.017, (i + 1) / 8); (z1 <= 1.55 ? rearP : frontP).push(seg(z0, z1, r0, r1, i % 2 ? b : a)); }
     frontP.push([cyl(0.03, 0.02, 0.05, 8), GOLD, 0, 0, L - 0.02, alongZ]);
     const rear = new THREE.Mesh(bake(rearP), mat), front = new THREE.Mesh(bake(frontP), mat);
-    rear.castShadow = front.castShadow = true; g.add(rear, front); live.add(g);
+    rear.castShadow = front.castShadow = true; g.add(rear, front); parent.add(g);
     return { g, front, breakZ: 1.54 };
   }
   const myLance = makeLance(CREAM, RED);
@@ -155,6 +163,26 @@ export function init(SU) {
     h.visible = on;
     return h;
   }
+
+  // ---- shields, on the left arm (yours and your friends' at the lists)
+  const shields = new WeakMap(), shieldGeo = box(0.035, 0.44, 0.36), bossGeo = new THREE.SphereGeometry(0.05, 10, 8), bossMat = new THREE.MeshLambertMaterial({ color: GOLD });
+  function shield(P, on, colour = RED) {
+    if (!P?.torso) return;
+    let sh = shields.get(P);
+    if (!sh) {
+      if (!on) return;
+      sh = new THREE.Mesh(shieldGeo, new THREE.MeshLambertMaterial({ color: colour })); sh.position.set(0.26 / 1.18, 0.02, 0.05); sh.castShadow = true;
+      const boss = new THREE.Mesh(bossGeo, bossMat); boss.position.x = 0.03; sh.add(boss);
+      P.torso.add(sh); shields.set(P, sh);
+    }
+    sh.visible = on;
+  }
+  // a rider knocked off sits in the sand on the far side of their horse
+  function sitInSand(P, at) {
+    if (P.group.parent !== scene) scene.attach(P.group);
+    P.group.position.set(at.x, y0 + 0.42 * (P.size ?? 1), at.z); P.group.rotation.set(-0.35, at.yaw, 0);
+  }
+  const fallSpot = (s) => ({ x: s.x - Math.cos(s.yaw) * 0.9, z: s.z + Math.sin(s.yaw) * 0.9, yaw: s.yaw });
 
   // ------------------------------------------------------------------ the knight (built the first time you joust)
   let K = null;
@@ -222,12 +250,13 @@ body.touch #su-joust { top: auto; bottom: 236px; }
   // ------------------------------------------------------------------ the game
   const G = {
     phase: 'off', stage: SU.store.get('joust.stage', 'rings'), knight: KNIGHTS[0], pass: 0, passes: 1, me: 0, him: 0, t: 0, note: '', got: 0,
-    couch: 0, couchT: 0, yaw: AIM0, pitch: 0, bob: 0, touched: false, prev: null, jolt: 0, hY: y0 + 1.9, noise: 0, done: false, record: false,
+    couch: 0, couchT: 0, yaw: AIM0, pitch: 0, th: AIM0, ph: 0, dir: 1, bob: 0, touched: false, prev: null, jolt: 0, hY: y0 + 1.9, noise: 0, done: false, record: false,
   };
   const tip = new V3(), pivot = new V3(), dir = new V3(), _v = new V3(), _w = new V3();
   const gaitMult = (v) => v < 2.6 ? 1 : v < 6 ? 2 : 3, gaitName = (v) => v < 2.6 ? 'au pas ×1' : v < 6 ? 'au trot ×2' : 'au galop ×3';
 
   function setStage(key, kn) {
+    if (D) endDuel('me');
     G.stage = key; if (kn) G.knight = kn;
     SU.store.set('joust.stage', key);
     begin(true);
@@ -235,6 +264,8 @@ body.touch #su-joust { top: auto; bottom: 236px; }
   // a fresh round of the current event; place: also put the rider back at the start
   function begin(place) {
     G.pass = 0; G.me = 0; G.him = 0; G.got = 0; G.done = false; G.record = false; G.note = '';
+    if (G.stage === 'duel' && !D) G.stage = 'rings';
+    G.dir = D ? D.dir : 1;
     G.passes = G.stage === 'rings' ? 1 : G.stage === 'quintain' ? 3 : 4;
     ringsG.visible = G.stage === 'rings'; quintG.visible = G.stage === 'quintain';
     if (G.stage === 'joust') { const k = knight(); k.shieldM.color.set(G.knight.col === 0x26262b ? 0x5a1010 : G.knight.col); k.plumeM.color.set(G.knight.col === 0x26262b ? 0xb3262b : G.knight.col); }
@@ -247,11 +278,13 @@ body.touch #su-joust { top: auto; bottom: 236px; }
     for (const r of rings) { r.got = false; r.swing = 0; }
     Q.a = 0; Q.w = 0; qArm.rotation.y = 0;
     if (G.stage === 'joust') knightToStart();
-    if (place) {
-      const s = SU.st;
-      Object.assign(s, { x: PX, z: Z0 + 2, yaw: 0, speed: 0, prevX: PX, prevZ: Z0 + 2 }); s.jump = null; s.fly = null; s.rootY = SU.world.groundH(s.x, s.z);
-      SU.actions.setGait(0);
-    }
+    if (D) { D.mine = D.his = null; D.ahead = false; D.tJ = 0; getUp(); }
+    if (place) toStart();
+  }
+  function toStart() {
+    const s = SU.st, x = laneX(G.dir), z = startZ(G.dir);
+    Object.assign(s, { x, z, yaw: G.dir > 0 ? 0 : Math.PI, speed: 0, prevX: x, prevZ: z }); s.jump = null; s.fly = null; s.rootY = SU.world.groundH(s.x, s.z);
+    SU.actions.setGait(0);
   }
   function openMenu() {
     const best = (k) => { const b = SU.store.get(k, 0); return b ? ` · record : ${b}` : ''; };
@@ -260,14 +293,15 @@ body.touch #su-joust { top: auto; bottom: 236px; }
       { icon: '⭕', label: 'Les anneaux', sub: `Attrape cinq anneaux avec la pointe de ta lance${best('joust.rings')}`, action: () => setStage('rings') },
       { icon: '🛡️', label: 'La quintaine', sub: `Trois passages : frappe le bouclier au centre${best('joust.quintain')}`, action: () => setStage('quintain') },
       ...KNIGHTS.map(k => ({ icon: won[k.key] ? '🏆' : '🐴', label: `Joute contre ${k.name}`, sub: k.sub, action: () => setStage('joust', k) })),
+      ...(multi ? [...multi.ghosts.values()].filter(g => g.name).map(g => ({ icon: '🤝', label: `Défier ${g.tag ?? g.name}`, sub: 'Une vraie joute à deux, en quatre passes', action: () => challenge(g.id) })) : []),
     ], { intro: 'Espace : baisse la lance. Souris : vise avec la pointe. Flèches : va vite et reste tout droit, près de la barrière.' });
   }
-  SU.interact.add({ id: 'joust-menu', label: 'Choisir l’épreuve ⚔️', icon: '⚔️', pos: { x: PX, z: Z0 + 2 }, radius: 7, modes: ['ride'], when: () => playing() && G.phase !== 'run', action: openMenu });
-  SU.on('reset', () => { if (SU.course === 'joust' && G.phase !== 'off') begin(false); });
+  SU.interact.add({ id: 'joust-menu', label: 'Choisir l’épreuve ⚔️', icon: '⚔️', pos: { x: PX, z: Z0 + 2 }, radius: 7, modes: ['ride'], when: () => playing() && G.phase !== 'run' && !D, action: openMenu });
+  SU.on('reset', () => { if (SU.course === 'joust' && G.phase !== 'off') { if (D) G.replace = true; else begin(false); } });
 
   // ---- what the lance does this frame
   function updateLance(dt, time, s, v) {
-    const tired = G.stage === 'rings' ? 99 : G.stage === 'quintain' ? 2.6 : G.knight.tired;
+    const tired = G.stage === 'rings' ? 99 : G.stage === 'quintain' ? 2.6 : D ? 2.2 : G.knight.tired;
     G.couch = clamp(G.couch + (spaceDown && G.phase !== 'over' ? dt / 0.8 : -dt / 0.5), 0, 1);
     G.couchT = G.couch > 0.5 ? G.couchT + dt : 0;
     const ax = clamp((mx - innerWidth / 2) / (innerHeight * 0.45), -1, 1), ay = clamp((my - innerHeight * 0.45) / (innerHeight * 0.4), -1, 1);
@@ -277,15 +311,20 @@ body.touch #su-joust { top: auto; bottom: 236px; }
     G.bob += dt * Math.PI * 2 * (1 + 0.14 * v);
     const sway = 0.005 + 0.03 * fat;
     const th = G.yaw + sway * Math.sin(time * 1.7 + 1), ph = G.pitch + (0.004 + 0.002 * v) * Math.sin(G.bob) + sway * Math.cos(time * 2.3) - 0.035 * fat;
-    const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw), lx = fz, lz = -fx;     // forward, and your left
-    const P = SU.player, sz = P.size ?? 1;
-    pivot.set(s.x - lx * 0.2 * sz, P.torso.getWorldPosition(_v).y + 0.06 * sz, s.z - lz * 0.2 * sz);
-    const c = Math.cos(ph), a = smooth(G.couch);
-    dir.set((fx * Math.cos(th) + lx * Math.sin(th)) * c, Math.sin(ph), (fz * Math.cos(th) + lz * Math.sin(th)) * c);
-    _w.set(fx * 0.17, 0.985, fz * 0.17); dir.lerpVectors(_w, dir, a).normalize();
-    myLance.g.position.copy(pivot); myLance.g.lookAt(_w.copy(pivot).add(dir));
+    G.th = th; G.ph = ph;
+    aimLance(myLance, s, SU.player, G.couch, th, ph, pivot, dir);
     tip.copy(pivot).addScaledVector(dir, L);
     G.fat = fat;
+  }
+  // put a lance in a rider's right hand: upright at rest, across the horse's neck when lowered (th, ph: its two angles)
+  function aimLance(lance, s, P, couch, th, ph, pv, d) {
+    const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw), lx = fz, lz = -fx;     // forward, and the rider's left
+    const sz = P.size ?? 1;
+    pv.set(s.x - lx * 0.2 * sz, P.torso.getWorldPosition(_v).y + 0.06 * sz, s.z - lz * 0.2 * sz);
+    const c = Math.cos(ph), a = smooth(couch);
+    d.set((fx * Math.cos(th) + lx * Math.sin(th)) * c, Math.sin(ph), (fz * Math.cos(th) + lz * Math.sin(th)) * c);
+    _w.set(fx * 0.17, 0.985, fz * 0.17); d.lerpVectors(_w, d, a).normalize();
+    lance.g.position.copy(pv); lance.g.lookAt(_w.copy(pv).add(d));
   }
   function breakMine(vx, vz) { myLance.front.visible = false; burst(_w.copy(pivot).addScaledVector(dir, 2.2), vx, vz, 8); crack(true); }
 
@@ -339,7 +378,12 @@ body.touch #su-joust { top: auto; bottom: 236px; }
   }
   function endRound() {
     G.phase = 'over'; G.done = true;
-    if (G.stage === 'joust') {
+    if (D) {
+      const win = G.me > G.him;
+      if (win) { tone(523, 0, 0.2); tone(659, 0.15, 0.2); tone(784, 0.3, 0.5); }
+      G.note = win ? `🏆 Victoire ${G.me} à ${G.him} contre ${D.name} !` : G.me === G.him ? `Égalité ${G.me} partout avec ${D.name}` : `${D.name} gagne ${G.him} à ${G.me}`;
+      SU.toast(G.note, win ? 'good' : 'info');
+    } else if (G.stage === 'joust') {
       const kn = G.knight, win = G.me > G.him;
       if (win) { const w = SU.store.get('joust.won', {}); w[kn.key] = true; SU.store.set('joust.won', w); tone(523, 0, 0.2); tone(659, 0.15, 0.2); tone(784, 0.3, 0.5); }
       G.note = win ? `🏆 Victoire ${G.me} à ${G.him} contre ${kn.name} !` : G.me === G.him ? `Égalité ${G.me} partout avec ${kn.name}` : `${kn.name} gagne ${G.him} à ${G.me}`;
@@ -362,14 +406,17 @@ body.touch #su-joust { top: auto; bottom: 236px; }
 
   function leave() {
     G.phase = 'off'; live.visible = false; mark.style.display = 'none'; show('');
+    if (D) endDuel('me');
     if (SU.camShape === camShape) SU.camShape = null;
-    helm(SU.player, false);
+    helm(lastP, false); shield(lastP, false);
     if (K) { seatKnight(); K.R.root.visible = false; }
   }
 
   let lastP = null;
   function tick(dt, time) {
     const here = SU.course === 'joust';
+    updateFriends(dt);
+    if (asked && (askedT -= dt) <= 0) { SU.toast(`${nameOf(asked)} ne répond pas.`, 'info'); asked = null; }
     if (!here) { if (G.phase !== 'off') leave(); return; }
     const s = SU.st, P = SU.player, riding = P?.mode === 'ride';
     if (SU.MOBILE) { show('⚔️ La joute<small>Elle se joue sur un ordinateur, avec la souris et le clavier.</small>'); return; }
@@ -378,13 +425,18 @@ body.touch #su-joust { top: auto; bottom: 236px; }
       show(riding ? '⚔️ La joute<small>Reviens aux lices : appuie sur R.</small>' : '⚔️ La joute<small>Monte à cheval pour jouter.</small>');
       return;
     }
-    if (G.phase === 'off') { live.visible = true; SU.camShape = camShape; begin(false); }
-    if (P !== lastP) { helm(lastP, false); lastP = P; }
-    helm(P, true);
+    if (G.phase === 'off') { enter(); begin(false); }
+    if (P !== lastP) { helm(lastP, false); shield(lastP, false); lastP = P; }
+    helm(P, true); shield(P, true);
+    if (D && !duelAlive()) return;
+    if (G.replace) { G.replace = false; if (D && G.phase !== 'run') toStart(); }
     const v = Math.abs(s.speed);
     G.jolt = Math.max(0, G.jolt - dt * 1.2);
     updateLance(dt, time, s, v);
     updateSplinters(dt);
+    myLance.g.visible = !D?.down;
+    if (D?.down) { sitInSand(P, D.down); if (v > 0.1) SU.actions.setGait(0); }
+    if (multi && (sendT += dt) >= 1 / 15) { sendT = 0; multi.send({ k: 'jl', a: [r2(G.couch), r2(G.th), r2(G.ph), myLance.front.visible ? 1 : 0, D?.down ? 1 : 0] }); }
 
     // the tilt is solid: touching it costs a point (once a pass)
     if (s.z > Z0 - 0.5 && s.z < Z1 + 0.5) {
@@ -424,14 +476,17 @@ body.touch #su-joust { top: auto; bottom: 236px; }
     }
 
     // phases
+    const opp = D ? multi.ghosts.get(D.id) : null, far = along(s.z, G.dir);
+    if (D) duelTick(dt, s, v, opp);
     if (G.phase === 'ready') {
-      if (v > 0.6 && s.z > Z0 + 2.5) { G.phase = 'run'; G.t = 0; G.prev = null; }
+      if (D && D.goPass !== G.pass) { if (v > 0.1) { SU.actions.setGait(0); s.speed = 0; } }      // wait for your friend
+      else if (v > 0.6 && far > 2.5) { G.phase = 'run'; G.t = 0; G.prev = null; }
     } else if (G.phase === 'run') {
       G.t += dt;
       // the horse does not like running at another horse: it drifts away from the tilt, and wanders a little
-      const kn = G.knight, near = k ? clamp(1 - (k.s.z - s.z) / 45, 0, 1) : 0;
+      const drift = k ? G.knight.drift : opp ? 0.09 : 0, near = k ? clamp(1 - (k.s.z - s.z) / 45, 0, 1) : opp ? clamp(1 - Math.abs(opp.s.z - s.z) / 45, 0, 1) : 0;
       const wander = 0.03 * Math.sin(time * 1.3) + 0.02 * Math.sin(time * 2.9 + 2);
-      if (v > 1) s.yaw += (wander * (G.stage === 'joust' ? 1.5 : 1) - (k ? kn.drift * near : 0)) * dt * clamp(v / 6, 0.4, 1.4);
+      if (v > 1) s.yaw += (wander * (k || opp ? 1.5 : 1) - drift * near) * dt * clamp(v / 6, 0.4, 1.4);
       const reach = tip.z;                                // the lance tip's place along the lane
       if (G.stage === 'rings') {
         for (const [i, r] of rings.entries()) { if (r.got || r.passed) continue; if (reach >= r.z) { r.passed = true; crossRing(r, i, v); } }
@@ -441,13 +496,13 @@ body.touch #su-joust { top: auto; bottom: 236px; }
       } else if (k) {
         if (reach >= k.s.z) crossKnight(v, s);
       }
-      if (G.phase === 'run' && (G.t > 40 || s.z > Z1 + 4)) finishPass('Passage annulé', 'info');
+      if (G.phase === 'run' && (G.t > 40 || far > J.len + 4)) { if (!D) finishPass('Passage annulé', 'info'); else if (!D.mine) judged(0, 'Passage annulé', false); }
     } else if (G.phase === 'after') {
       G.t += dt;
       if (G.t > 2.6) { if (G.pass >= G.passes) endRound(); else nextPass(true); }
     } else if (G.phase === 'over') {
       G.t += dt;
-      if (G.done && G.t > 3.2) { G.done = false; nextPassKeepScore(); }
+      if (G.done && G.t > 3.2) { G.done = false; if (D) endDuel('done'); else nextPassKeepScore(); }
     }
     for (const r of rings) if (G.phase !== 'run') r.passed = false;
 
@@ -458,10 +513,12 @@ body.touch #su-joust { top: auto; bottom: 236px; }
     } else mark.style.display = 'none';
 
     // the board
-    const title = G.stage === 'rings' ? '⭕ Les anneaux' : G.stage === 'quintain' ? `🛡️ La quintaine · passage ${Math.min(G.pass + 1, G.passes)}/${G.passes}` : `⚔️ Passe ${Math.min(G.pass + 1, G.passes)}/${G.passes} · Toi ${G.me} – ${G.him} ${G.knight.name}`;
-    const pts = G.stage === 'joust' ? '' : ` · ${G.me} point${G.me > 1 ? 's' : ''}`;
+    const title = G.stage === 'rings' ? '⭕ Les anneaux' : G.stage === 'quintain' ? `🛡️ La quintaine · passage ${Math.min(G.pass + 1, G.passes)}/${G.passes}` : `⚔️ Passe ${Math.min(G.pass + 1, G.passes)}/${G.passes} · Toi ${G.me} – ${G.him} ${D ? D.name : G.knight.name}`;
+    const pts = G.stage === 'joust' || D ? '' : ` · ${G.me} point${G.me > 1 ? 's' : ''}`;
     let sub;
-    if (G.phase === 'ready') sub = G.pass === 0 && !G.note ? 'Pars avec ↑. Espace : baisse la lance. Souris : vise. F : changer d’épreuve.' : `${G.note ? G.note + ' · ' : ''}Pars quand tu veux. F : changer d’épreuve.`;
+    if (D && G.phase === 'ready') sub = D.goPass !== G.pass ? `${G.note ? G.note + ' · ' : ''}En attente de ${D.name}…` : 'Allez ! Pars avec ↑, baisse la lance avec Espace et vise le bouclier.';
+    else if (D && G.phase === 'run' && D.mine) sub = D.mine.what;
+    else if (G.phase === 'ready') sub = G.pass === 0 && !G.note ? 'Pars avec ↑. Espace : baisse la lance. Souris : vise. F : changer d’épreuve.' : `${G.note ? G.note + ' · ' : ''}Pars quand tu veux. F : changer d’épreuve.`;
     else if (G.phase === 'run') sub = G.couch < 0.9 ? 'Maintiens Espace pour baisser la lance' : G.fat > 0.3 ? 'La lance devient lourde…' : 'Vise avec la souris';
     else sub = G.note;
     show(`${title}${pts}<small>${sub}</small>`);
@@ -469,6 +526,162 @@ body.touch #su-joust { top: auto; bottom: 236px; }
   // after a finished round: back to the start, the result stays on the board until you set off again
   function nextPassKeepScore() { const note = G.note + (G.record ? ' · ⭐ record !' : ''); begin(true); G.note = note; }
 
+  // ------------------------------------------------------------------ friends at the lists: their helm, shield and lance
+  const r2 = (x) => Math.round(x * 100) / 100, nowS = () => performance.now() / 1000;
+  const friends = new Map();          // id -> what they last sent about their lance
+  let sendT = 0;
+  const nameOf = (id) => { const g = multi?.ghosts.get(id); return g?.name || 'Ton ami·e'; };
+  function friend(id) {
+    let f = friends.get(id);
+    if (!f) { f = { lance: makeLance(0x2a2a2e, GOLD, scene), couch: 0, th: AIM0, ph: 0, a: [0, AIM0, 0, 1, 0], at: 0, P: null, down: null, pivot: new V3(), dir: new V3() }; f.lance.g.visible = false; friends.set(id, f); }
+    return f;
+  }
+  function seatFriend(f, g) { if (!f.down) return; f.down = null; if (g?.P === f.P && g.R && f.P.mode === 'ride') { SU.actions.seatPerson(g.P, g.R); g.R.rider = g.P; } }
+  function updateFriends(dt) {
+    if (!friends.size) return;
+    const now = nowS(), k = 1 - Math.exp(-14 * dt);
+    for (const [id, f] of friends) {
+      const g = multi.ghosts.get(id), ok = g && g.P && g.R && g.s && g.shown && g.P.mode === 'ride' && now - f.at < 1.5;
+      if (f.P && (!ok || f.P !== g.P)) { helm(f.P, false); shield(f.P, false); seatFriend(f, g); f.P = null; }
+      if (!ok) {
+        f.lance.g.visible = false;
+        if (!g || now - f.at > 8) { scene.remove(f.lance.g); f.lance.g.traverse(o => o.geometry?.dispose()); friends.delete(id); }
+        continue;
+      }
+      f.P = g.P; helm(g.P, true, BLUE); shield(g.P, true, BLUE);
+      f.couch += (f.a[0] - f.couch) * k; f.th += (f.a[1] - f.th) * k; f.ph += (f.a[2] - f.ph) * k;
+      aimLance(f.lance, g.s, g.P, f.couch, f.th, f.ph, f.pivot, f.dir);
+      f.lance.front.visible = !!f.a[3];
+      if (f.a[4]) { f.down ||= fallSpot(g.s); sitInSand(g.P, f.down); } else seatFriend(f, g);
+      f.lance.g.visible = !f.down;
+    }
+  }
+
+  // ------------------------------------------------------------------ the duel
+  // messages (all through multi.send, which reaches everyone; "to" says who it is for):
+  //   jl  my lance, 15 times a second     jc / ja / jn  a challenge, yes, no        jr  I am at my end, ready for pass p
+  //   jg  the challenger says go          jh  my lance's result on pass p           jq  I am leaving the duel
+  let D = null, asked = null, askedT = 0, invite = null;
+  const say = (k, to, more) => multi?.send({ k, to, ...more });
+  function challenge(id) {
+    if (D || !multi?.ghosts.has(id)) return;
+    asked = id; askedT = 25; say('jc', id);
+    SU.toast(`Défi envoyé à ${nameOf(id)}…`, 'info');
+  }
+  function invited(id) {
+    if (D || invite || SU.MOBILE || SU.modal > 0 || SU.player?.mode !== 'ride') { say('jn', id); return; }
+    invite = id; tone(660, 0, 0.2); tone(880, 0.18, 0.3);
+    let answered = false;
+    const yes = () => {
+      answered = true; invite = null;
+      if (D || !multi.ghosts.has(id) || SU.player?.mode !== 'ride') { say('jn', id); return; }
+      if (SU.course !== 'joust') SU.actions.setCourse(SU.courses.findIndex(c => c.key === 'joust'));
+      say('ja', id); startDuel(id, -1);
+    };
+    const no = () => { answered = true; invite = null; say('jn', id); };
+    SU.ui.menu(`⚔️ ${nameOf(id)} te défie à la joute !`, [
+      { icon: '⚔️', label: 'J’accepte', sub: 'Quatre passes, lance contre lance', action: yes },
+      { icon: '✋', label: 'Pas maintenant', action: no },
+    ], { onClose: () => setTimeout(() => { if (!answered) no(); }, 0) });
+  }
+  function enter() { live.visible = true; SU.camShape = camShape; }
+  function startDuel(id, d) {
+    D = { id, name: nameOf(id), dir: d, t0: nowS(), readyPass: -1, hisReady: -1, goPass: -1, mine: null, his: null, ahead: false, tJ: 0, down: null };
+    if (G.stage !== 'duel') G.back = G.stage;
+    G.stage = 'duel';
+    if (G.phase === 'off') enter();
+    begin(true);
+    SU.toast(`⚔️ Joute contre ${D.name} : quatre passes !`, 'good');
+  }
+  function getUp() { if (D?.down) { D.down = null; const P = SU.player, R = SU.horse?.R; if (P?.mode === 'ride' && R) SU.actions.seatPerson(P, R); } }
+  function endDuel(why) {
+    if (!D) return;
+    const d = D; getUp(); D = null;
+    if (why === 'me') say('jq', d.id);
+    G.stage = G.back ?? 'rings'; if (G.stage === 'duel') G.stage = 'rings';
+    const note = why === 'done' ? G.note : why === 'me' ? '' : `${d.name} a quitté la joute.`;
+    if (why !== 'done' && why !== 'me') SU.toast(note, 'info');
+    if (G.phase !== 'off') { begin(true); G.note = note; }
+  }
+  // still there? A friend who left the game, or who has sent nothing from the lists for a while, ends the duel
+  function duelAlive() {
+    const f = friends.get(D.id);
+    if (multi.ghosts.has(D.id) && nowS() - Math.max(f?.at ?? 0, D.t0) < 7) return true;
+    endDuel('gone'); return false;
+  }
+  function go() { D.goPass = G.pass; tone(660, 0, 0.15); tone(990, 0.16, 0.35); SU.toast('Allez !', 'good'); }
+  function duelTick(dt, s, v, opp) {
+    if (G.phase === 'ready') {
+      if (D.readyPass !== G.pass) { D.readyPass = G.pass; say('jr', D.id, { p: G.pass, s: G.me }); }
+      if (D.dir > 0 && D.hisReady === G.pass && D.goPass !== G.pass) { say('jg', D.id, { p: G.pass }); go(); }
+    }
+    if (D.goPass === G.pass && (G.phase === 'ready' || G.phase === 'run')) {
+      if (opp?.s && !D.mine) {
+        const gap = (opp.s.z - tip.z) * G.dir;
+        if (gap > 5 && Math.abs(opp.s.x - laneX(-G.dir)) < 3) D.ahead = true;
+        else if (gap <= 0 && D.ahead) crossFriend(v, s, opp);
+      }
+      if (D.mine || D.his) { D.tJ += dt; if ((D.mine && D.his) || D.tJ > 3) passDone(); }
+    }
+  }
+  // my lance on my friend, as I see them
+  function crossFriend(v, s, opp) {
+    const os = opp.s, ty = opp.P.torso.getWorldPosition(_v).y, sx = os.x + Math.cos(os.yaw) * 0.27, seatY = ty - 0.34;
+    const ds = Math.hypot(tip.x - sx, tip.y - (ty + 0.02)), dc = Math.hypot(tip.x - os.x, (tip.y - ty) / 1.2);
+    let me = 0, what = 'Raté', foul = false;
+    G.last = { dx: tip.x - sx, dy: tip.y - (ty + 0.02), ds, dc, couch: G.couch, off: s.x - laneX(G.dir) };
+    if (G.couch < 0.9) what = 'Ta lance n’était pas baissée';
+    else if (ds < 0.075) { me = 5; what = 'En plein centre du bouclier'; }
+    else if (ds < 0.23) { me = 3; what = 'Sur le bouclier'; }
+    else if (dc < 0.2) { me = 2; what = 'Sur la poitrine'; }
+    else if (dc < 0.42 && tip.y > seatY) { me = 1; what = 'Sur le bras'; }
+    else if (tip.y <= seatY && tip.y > y0 + 0.4 && Math.abs(tip.x - os.x) < 0.5) { foul = true; what = 'Jamais le cheval ! Tu perds 2 points'; }
+    if (me && v < 3) { me = 0; what = 'Touché, mais trop lentement : la lance ne casse pas'; }
+    if (me) breakMine(Math.sin(s.yaw) * v, Math.cos(s.yaw) * v);
+    if (foul) G.me = Math.max(0, G.me - 2);
+    judged(me, what, me === 5 && v > 7);
+  }
+  function judged(pts, what, fall) {
+    G.me += pts;
+    D.mine = { pts, what: fall ? `En plein centre ! ${D.name} tombe dans le sable` : what + (pts ? ` : ${pts}` : ''), fall };
+    say('jh', D.id, { p: G.pass, pts, u: fall ? 1 : 0, s: G.me });
+  }
+  // my friend's lance on me, as they saw it
+  function hitBy(pts, fall) {
+    D.his = { pts, fall };
+    if (!pts) return;
+    const s = SU.st;
+    burst(_w.set(s.x, pivot.y, s.z).addScaledVector(dir, 1), 0, 0, 6); crack(pts >= 3); G.jolt = 0.25 + 0.1 * pts;
+    if (fall) { D.down = fallSpot(s); G.jolt = 0.9; tone(140, 0, 0.4, 0.25, 'triangle'); }
+  }
+  function passDone() {
+    const mine = D.mine ?? { pts: 0, what: 'Raté' }, his = D.his ?? { pts: 0 };
+    const hisT = his.fall ? 'te fait tomber dans le sable : 5' : ['te rate', 'touche ton bras : 1', 'touche ta poitrine : 2', 'casse sa lance sur ton bouclier : 3', '', 'touche ton bouclier en plein centre : 5'][his.pts] || 'te rate';
+    D.mine = mine; D.his = his;
+    finishPass(`${mine.what} · ${D.name} ${hisT}`, mine.pts > his.pts ? 'good' : mine.pts < his.pts ? 'bad' : 'info');
+  }
+  function got(id, m) {
+    if (!m || typeof m.k !== 'string' || m.k[0] !== 'j' || typeof id !== 'string') return;
+    if (m.k === 'jl') {
+      if (!Array.isArray(m.a) || m.a.length !== 5 || !m.a.every(Number.isFinite)) return;
+      const f = friend(id); f.a = [clamp(m.a[0], 0, 1), clamp(m.a[1], -1, 1.5), clamp(m.a[2], -1, 1), m.a[3] ? 1 : 0, m.a[4] ? 1 : 0]; f.at = nowS();
+      return;
+    }
+    if (m.to !== multi.myId) return;
+    if (m.k === 'jc') invited(id);
+    else if (m.k === 'jn') { if (asked === id) { asked = null; SU.toast(`${nameOf(id)} ne veut pas jouter maintenant.`, 'info'); } }
+    else if (m.k === 'ja') { if (asked !== id) return; asked = null; if (D || G.phase === 'off') say('jq', id); else startDuel(id, 1); }
+    else if (D && D.id === id) {
+      if (m.k === 'jq') return endDuel('quit');
+      if (!Number.isInteger(m.p)) return;
+      const total = Number.isFinite(m.s) ? clamp(Math.round(m.s), 0, 99) : null;
+      if (m.k === 'jr') { D.hisReady = m.p; if (total != null) G.him = total; }
+      else if (m.k === 'jg') { if (D.dir < 0 && m.p === G.pass && G.phase === 'ready') go(); }
+      else if (m.k === 'jh' && m.p === G.pass && !D.his && (G.phase === 'ready' || G.phase === 'run')) { if (total != null) G.him = total; hitBy([0, 1, 2, 3, 0, 5][m.pts] ?? 0, !!m.u); }
+    }
+  }
+  multi?.onGame(got);
+
   SU.onUpdate(tick);
-  SU.features.joust = { state: G, knights: KNIGHTS, rings, quintain: Q, tip, pivot, setStage, begin, openMenu, get knight() { return K; }, lance: myLance, _test: { tick, aim: (x, y) => { mx = x; my = y; }, space: (on) => { spaceDown = on; } } };
+  SU.features.joust = { state: G, knights: KNIGHTS, rings, quintain: Q, tip, pivot, setStage, begin, openMenu, get knight() { return K; }, lance: myLance, friends, challenge, get duel() { return D; }, _test: { got, tick, aim: (x, y) => { mx = x; my = y; }, space: (on) => { spaceDown = on; } } };
 }

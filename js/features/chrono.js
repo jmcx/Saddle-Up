@@ -35,6 +35,7 @@ export function init(SU) {
   const say = (m) => { const id = me(); multi?.send(m); got(id, m); };
   function got(id, m) {
     if (!m || typeof m.k !== 'string' || typeof id !== 'string') return;
+    if (!['call', 'in', 'no', 'go', 'p', 'done', 'out'].includes(m.k)) return;      // another feature's message (js/features/joust.js)
     if (m.k === 'call') {
       if (lobby || (race && !race.over && race.riders.has(race.me) && !race.riders.get(race.me).out && race.riders.get(race.me).time == null) || !COURSES[m.c]) return;
       lobby = { c: m.c, by: id, in: new Set([id]), no: new Set(), t: ANSWER_S };

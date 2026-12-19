@@ -122,6 +122,10 @@ Press **F** at the start of the lane to choose an event:
   shield 5. A touch at less than a trot does not break the lance and scores nothing. Never hit the horse: it costs 2 points.
   Your horse drifts away from the tilt as the knight comes closer, so keep steering. Nobody gets hurt: a knight hit dead centre
   at a gallop sits down in the sand.
+- **Défier un ami:** in a shared game (the Amis button), the same menu lists your friends. Challenge one and, if they accept,
+  you joust each other for four passes, one from each end, with the same scoring. Each pass starts when both riders are back at
+  their end. Each player's own game judges their own lance, on the friend as they see them. A rider hit dead centre at a gallop
+  sits down in the sand until the next pass. Everyone at the lists sees the others' helms, shields and lances.
 
 Best scores and the knights you have beaten are kept.
 
