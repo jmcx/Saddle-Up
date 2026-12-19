@@ -2,7 +2,7 @@
 
 A 3D horse-riding and show-jumping game in a single HTML file, built with [three.js](https://threejs.org/).
 
-Ride one of seven animals (five horses and ponies, a giraffe and a unicorn that flies) around a ten-fence show-jumping arena or a smaller pony arena, then head out over rolling hills to a cross-country course with a bank and a water jump. Time your jumps to go clear: run into a fence, rock or tree and your horse stops dead.
+Ride one of eight animals (five horses and ponies, a giraffe, a unicorn and a dragon that fly all the way to space) around a ten-fence show-jumping arena or a smaller pony arena, then head out over rolling hills to a cross-country course with a bank and a water jump. Time your jumps to go clear: run into a fence, rock or tree and your horse stops dead.
 
 Back at the yard, a French *ferme équestre*, you look after your horse, ride school figures in the manège, turn horses out to the pré, and revise for the **Galop 1** (the first French riding exam). The yard, the care activities and the Galop 1 trainer are in French.
 
@@ -32,11 +32,11 @@ Then go to http://localhost:8765.
 | Q | Let go of the lead and leave the horse where it stands |
 | F | Do what the prompt at the bottom of the screen says (look after a horse, tighten the girth, choose a figure, sit down and revise…). You can also tap the prompt |
 | P | Switch rider: Mélienette or Nanou |
-| Tab / Shift+Tab | Next / previous animal: it comes straight to you, and the one you had goes back home. The keys 1–7 pick one directly |
+| Tab / Shift+Tab | Next / previous animal: it comes straight to you, and the one you had goes back home. The keys 1–8 pick one directly |
 | T | Time of day: dawn, day, golden hour, dusk |
 | Y | Pick the weather: clear, cloudy, rain, fog (switches to manual weather) |
 | U | Auto weather on/off |
-| C | Change course: show-jumping arena, pony arena, cross-country, stable yard, trail course, sky course |
+| C | Change course: show-jumping arena, pony arena, cross-country, stable yard, trail course, sky course, space course |
 | R | Reset the course and score |
 | M | Sound on/off |
 | Drag / scroll | Orbit and zoom the camera |
@@ -45,8 +45,8 @@ On phones and tablets, on-screen buttons appear for steering, gait and jumping. 
 
 ## Horses and riders
 
-There are seven animals you can ride. The first five each live in their own box in the stable, with their name on the box.
-The giraffe is too tall for a box and the unicorn needs room for its wings: they graze on either side of the drive, just outside the yard's gateway.
+There are eight animals you can ride. The first five each live in their own box in the stable, with their name on the box.
+The giraffe is too tall for a box and the unicorn and the dragon need room for their wings: they wait on the grass just outside the yard's gateway.
 
 | # | Name | Breed | Type |
 |---|---|---|---|
@@ -57,6 +57,7 @@ The giraffe is too tall for a box and the unicorn needs room for its wings: they
 | 5 | Hazel | Donkey (grey-dun) | Donkey |
 | 6 | Acacia | Giraffe (patched coat, very long neck) | Giraffe |
 | 7 | Stardust | Unicorn (white, rose mane, golden horn, wings) | Unicorn |
+| 8 | Ember | Dragon (green scales, two horns, big orange wings, a roar instead of a neigh) | Dragon |
 
 The chip at the top of the screen shows who you are with. Its arrows (or Tab and Shift+Tab) go round the animals, and a click on
 the name opens the whole list.
@@ -72,17 +73,34 @@ Your rider stays the same size and in the same clothes whichever horse they ride
 
 ## Flying and the sky course
 
-The unicorn can fly, and there is only one thing to learn: **hold Space to go up, let go to glide down**. Steering and gaits
+The unicorn and the dragon can fly, and there is only one thing to learn: **hold Space to go up, let go to glide down**. Steering and gaits
 work as on the ground, so gallop to fly fast, or halt to go straight up and down. From a standstill, Space takes off straight away; a quick tap is
-still an ordinary jump. Let go and the unicorn glides gently down and lands by itself. Above the treetops it passes over
+still an ordinary jump. Let go and your animal glides gently down and lands by itself. Above the treetops it passes over
 everything; lower down it can still bump into trees and walls. You can't get off in the air.
 
-The **sky course** (press C until you reach it) puts you on the unicorn on the grass outside the yard. Twelve golden rings hang
+The **sky course** (press C until you reach it) puts you on the unicorn (or the dragon, if you are already riding it) on the grass outside the yard. Twelve golden rings hang
 in the air in a big loop, with a trail of little stars showing the way from one to the next. Fly through them in order: the ring
 to aim for is the bright one. A ring you fly past is missed and the next one lights up. The clock starts when you take off, and
 your best round (most rings, then fastest) is kept. R starts again.
 
-In a shared game your friends see the unicorn fly.
+In a shared game your friends see you fly, in the sky and in space.
+
+## Space
+
+Keep holding Space and you go higher than the clouds. About 45 m up the climb turns into a fast rush, the sky goes dark, the stars
+come out, and your rider gets a **cosmonaut helmet**. Around 150 m up you are in space.
+
+- **Floating:** in space, letting go of Space sinks you gently and then you float; you can't fall out by accident.
+- **Planets:** six little planets hang up there. Fly over one and let go
+  to land on it, then walk around. Walk off the edge and you simply fly again.
+- **Aliens** live on the planets. They turn to look at you, wave and hop, and press **F** next to them to say hello: they answer.
+- **Flying saucers and space rocks** drift about. Bump into one and you are pushed away.
+- **Back to Earth:** press **F** ("Retour sur Terre") to dive back down. You can only get off your animal on the ground.
+
+The **space course** (press C until you reach it) starts on the violet planet, on the dragon unless you already ride a winged
+animal. Fly through the ten blue star gates in order, with a trail of little stars showing the way. Three saucers patrol across the
+route and rocks sit beside it: each bump adds 3 seconds. After the last gate, land on the green planet where the aliens live to
+stop the clock. Your best round (most gates, then fastest) is kept. R starts again.
 
 ## Jumping
 
@@ -189,7 +207,7 @@ a rail your friend knocks down still stands on your screen.
 - **Walk around on your own:** hold ↑ to walk forward and ↓ to step back; let go to stop. Tap ↑ twice quickly to run. ← and → turn you on the spot (or steer while you walk).
 - **Leading works the same way:** hold ↑ and the horse walks on with you, ↓ backs it up, ← → turn you both. A double-tap on ↑ makes you both jog.
 - **Take a lead (E):** walk up to any of the animals (at home, or wherever you left it) and press E to take its lead. The first step is always to hold the lead; then press E again to get on.
-- Tab (or the number keys 1–7) is a shortcut: the animal you pick comes straight to you, and the one you had goes back home.
+- Tab (or the number keys 1–8) is a shortcut: the animal you pick comes straight to you, and the one you had goes back home.
 - Resetting the course (R) puts you back in the saddle.
 
 ## Pony arena
