@@ -36,7 +36,7 @@ Then go to http://localhost:8765.
 | T | Time of day: dawn, day, golden hour, dusk |
 | Y | Pick the weather: clear, cloudy, rain, fog (switches to manual weather) |
 | U | Auto weather on/off |
-| C | Change course: show-jumping arena, pony arena, cross-country, stable yard, trail course, sky course, space course |
+| C | Change course: show-jumping arena, pony arena, cross-country, stable yard, trail course, sky course, space course, jousting lists |
 | R | Reset the course and score |
 | M | Sound on/off |
 | Drag / scroll | Orbit and zoom the camera |
@@ -101,6 +101,29 @@ The **space course** (press C until you reach it) starts on the violet planet, o
 animal. Fly through the ten blue star gates in order, with a trail of little stars showing the way. Three saucers patrol across the
 route and rocks sit beside it: each bump adds 3 seconds. After the last gate, land on the green planet where the aliens live to
 stop the clock. Your best round (most gates, then fastest) is kept. R starts again.
+
+## Jousting
+
+Press C until you reach the **jousting lists**, a level field south-east of the arena with a long striped barrier (the tilt). You
+ride north with the tilt on your left. It is the hardest thing in the game, made for older players, and it needs a mouse and a
+keyboard.
+
+- **Ride:** the arrows as usual. Speed counts, and so does a straight line close to the tilt. Touching the tilt costs a point.
+- **Lower the lance:** hold Space (there is no jumping in the lists). It comes down slowly, and once it is down it gets heavy and
+  starts to sway, so lowering it too early is as bad as too late.
+- **Aim:** move the mouse. A small circle shows where the tip is; it bounces with the horse's stride.
+
+Press **F** at the start of the lane to choose an event:
+
+- **Les anneaux:** five hanging rings, each smaller than the last. Spear them on the tip; small rings and faster gaits score more.
+- **La quintaine:** a shield on a turning arm, three passes. The centre scores most. At a walk the sandbag catches you.
+- **La joute:** four passes against a knight who rides at you from the other end: Sire Gontran (easy), Dame Aliénor (medium) or
+  the Chevalier Noir (hard). Breaking your lance on the shield scores 3, on the chest 2, on the arm 1, and the very centre of the
+  shield 5. A touch at less than a trot does not break the lance and scores nothing. Never hit the horse: it costs 2 points.
+  Your horse drifts away from the tilt as the knight comes closer, so keep steering. Nobody gets hurt: a knight hit dead centre
+  at a gallop sits down in the sand.
+
+Best scores and the knights you have beaten are kept.
 
 ## Jumping
 

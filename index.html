@@ -257,6 +257,8 @@ const STABLE = { x: -120, z: -40, y: 0, rect: [-29, 35, -39, 14] };   // rect: m
 STABLE.path = (() => { const cx = MEADOW.x - STABLE.x, cz = MEADOW.z - STABLE.z, x0 = 9.5, z0 = 13, d = Math.hypot(x0 - cx, z0 - cz); return [x0, z0, cx + (x0 - cx) / d * MEADOW.r, cz + (z0 - cz) / d * MEADOW.r]; })();
 // trail course: a fenced sand area west of the stable with a seesaw bridge and a slalom (world centre and half sizes)
 const TRAIL = { x: -182, z: -48, hx: 21, hz: 14, y: 0 };
+// the jousting lists: a level field south-east of the arena, with the tilt running north-south through its centre (js/features/joust.js)
+const JOUST = { x: 70, z: -60, r: 38, len: 60, lane: 0.85, y: 0 };
 // the seesaw: a plank on a pivot running along +x. theta > 0 tips the far (+x) end up; it rests on whichever end is down
 const SEESAW = { x: TRAIL.x - 3, z: TRAIL.z - 6, L: 5, W: 1.5, T: 0.1, py: 0.38, theta: 0, target: 0, vel: 0, y: 0 };
 SEESAW.tmax = Math.atan2(SEESAW.py, SEESAW.L / 2); SEESAW.theta = SEESAW.target = -SEESAW.tmax;   // starts with the gateway end down
@@ -268,6 +270,7 @@ const FLATS = [
   { x: PONY_ARENA.cx, z: PONY_ARENA.cz, r: PONY_ARENA.rz + 8 },
   { x: STABLE.x + 3, z: STABLE.z - 13, r: 42 },
   { x: TRAIL.x, z: TRAIL.z, r: 27 },
+  { x: JOUST.x, z: JOUST.z, r: JOUST.r },
 ];
 BANK.ax = new V3(Math.cos(BANK.ang), 0, -Math.sin(BANK.ang)); BANK.az = new V3(Math.sin(BANK.ang), 0, Math.cos(BANK.ang));
 
@@ -307,6 +310,7 @@ FLATS.find(f => f.x === TRAIL.x).h0 = FLATS.find(f => f.x === STABLE.x + 3).h0;
 POND.level = FLATS.find(f => f.x === POND.x).h0 - 0.1;
 STABLE.y = FLATS.find(f => f.x === STABLE.x + 3).h0;
 TRAIL.y = SEESAW.y = FLATS.find(f => f.x === TRAIL.x).h0;
+JOUST.y = FLATS.find(f => f.x === JOUST.x).h0;
 
 // the same height function in GLSL, for the grass blades
 const TERRAIN_GLSL = (() => {
@@ -478,7 +482,8 @@ const colliders = [];
 const nearFeature = (x, z, m) => nearCourse(x, z, m) || XC_PLAN.some(p => Math.hypot(x - p.x, z - p.z) < 10 + m)
   || Math.hypot(x - POND.x, z - POND.z) < POND.r + 6 + m || Math.hypot(x - MEADOW.x, z - MEADOW.z) < MEADOW.r + 4 + m
   || Math.hypot(x - (STABLE.x + 3), z - (STABLE.z - 13)) < 46 + m
-  || (Math.abs(x - TRAIL.x) < TRAIL.hx + 6 + m && Math.abs(z - TRAIL.z) < TRAIL.hz + 6 + m);
+  || (Math.abs(x - TRAIL.x) < TRAIL.hx + 6 + m && Math.abs(z - TRAIL.z) < TRAIL.hz + 6 + m)
+  || Math.hypot(x - JOUST.x, z - JOUST.z) < JOUST.r + m;
 // perf: an InstancedMesh is culled as one object, so the whole forest (420 trees, 360 rocks: ~600k triangles) used to be drawn
 // twice a frame, in the view and again in the sun's shadow pass. scatterLOD(src) splits a filled InstancedMesh into two that are
 // refilled as you move: 'near' holds the instances that can throw a shadow into the sun's shadow box (only these cast shadows, so the
@@ -3202,6 +3207,7 @@ const COURSES = [
   { key: 'trail', name: 'Trail course' },
   { key: 'sky', name: 'Sky course' },       // rings in the air for the animal with wings (js/features/sky.js)
   { key: 'space', name: 'Space course' },   // far above the clouds: gates, planets and flying saucers (js/features/space.js)
+  { key: 'joust', name: 'Jousting lists' }, // rings, a quintain and a knight to tilt against (js/features/joust.js)
 ];
 const SKY_START = { x: STABLE.x + 60, z: STABLE.z - 7, yaw: Math.PI / 2 };   // on the grass outside the yard's gateway, facing east
 let courseIdx = 0;
@@ -3234,6 +3240,12 @@ function placeAtStart() {
     const S0 = SPACE.start;
     st.x = S0.x; st.z = S0.z; st.yaw = S0.yaw; st.prevX = st.x; st.prevZ = st.z;
     camState.yaw = st.yaw; camState.pos.set(st.x - Math.sin(st.yaw) * 7, S0.y + 2.5, st.z - Math.cos(st.yaw) * 7);
+    return;
+  }
+  if (COURSES[courseIdx].key === 'joust') {
+    // at the south end of the lists, on the lane beside the tilt (it is on your left), facing north
+    st.x = JOUST.x - JOUST.lane; st.z = JOUST.z - JOUST.len / 2 + 2; st.yaw = 0; st.prevX = st.x; st.prevZ = st.z;
+    camState.yaw = st.yaw; camState.pos.set(st.x, JOUST.y + 2.5, st.z - 7);
     return;
   }
   if (COURSES[courseIdx].key === 'sky') {
@@ -3605,6 +3617,7 @@ function updateCamera(dt, time) {
     tgt.x - Math.sin(camState.yaw) * Math.cos(camPitch) * dist,
     tgt.y + Math.sin(camPitch) * dist,
     tgt.z - Math.cos(camState.yaw) * Math.cos(camPitch) * dist);
+  if (SU.camShape) SU.camShape(F, tgt, want);              // a feature may move the camera and what it looks at (the joust's shoulder view)
   want.y = Math.max(want.y, groundH(want.x, want.z) + 0.5);
   // inside a building, keep the camera within its walls
   const reg = interiors.find(b => F.x > b.minX && F.x < b.maxX && F.z > b.minZ && F.z < b.maxZ);
@@ -4365,7 +4378,7 @@ Object.assign(SU, {
   THREE, mergeGeometries, scene, camera, renderer, clock, MOBILE,
   gfx: Object.assign(gfx, { grass, sun, GRASS_N, herd }),     // for js/features/perf.js (quality governor, rig batching)
   util: { clamp, lerp, damp, smooth, TAU },
-  world: { groundH, colliders, walls, fences, haySpots, roofs, interiors, stallBoxes, places: PLACES, STABLE, TRAIL, COURSE, PONY_ARENA, MEADOW, SKY_START, SPACE, floorH },
+  world: { groundH, colliders, walls, fences, haySpots, roofs, interiors, stallBoxes, places: PLACES, STABLE, TRAIL, COURSE, PONY_ARENA, MEADOW, SKY_START, SPACE, floorH, JOUST },
   horses, BREEDS, PERSONS, buildHorse, buildPerson, newRigState, updateRig, horseOf, poseStanding, score,
   // where you are standing (on foot) or sitting (riding), in world coordinates
   personPos(out = {}) { const P = player; if (P.mode === 'free' || P.mode === 'toTake') { out.x = P.x; out.z = P.z; } else { P.group.getWorldPosition(_pp); out.x = _pp.x; out.z = _pp.z; } return out; },
@@ -4381,7 +4394,7 @@ Object.defineProperties(SU, {
   course: { get: () => COURSES[courseIdx].key },
 });
 // each feature is a module exporting init(SU); a feature that fails to load never takes the game down with it
-const FEATURES = ['ui', 'galop', 'care', 'safety', 'figures', 'pasture', 'perf', 'multi', 'chrono', 'sky', 'space'];
+const FEATURES = ['ui', 'galop', 'care', 'safety', 'figures', 'pasture', 'perf', 'multi', 'chrono', 'sky', 'space', 'joust'];
 SU.ready = (async () => {
   for (const name of FEATURES) {
     try { const m = await import(`./js/features/${name}.js`); if (m.init) await m.init(SU); SU.features[name] ??= true; }
