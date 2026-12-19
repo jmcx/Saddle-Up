@@ -4334,7 +4334,15 @@ function runUpdaters(dt, time) {
 let hudKmh = '';
 // work that must match whatever camera is about to draw the world (also runs for __perf, __horse.step and feature renders)
 scene.onBeforeRender = (r, s, cam) => { updateScatterLOD(cam); };
-function frame() {
+// battery: never draw more than 60 times a second (a 120 Hz screen would double the work for nothing), and draw much less
+// when nobody is playing: 20 a second on the title screen or when the window is in the background, 5 while paused
+let frameDue = 0;
+const frameRate = () => SU.pauseCount > 0 ? 5 : (!startEl.classList.contains('gone') || !document.hasFocus()) ? 20 : 60;
+function frame(now = performance.now()) {
+  requestAnimationFrame(frame);
+  if (now < frameDue - 2) return;                       // 2 ms of slack so a 60 Hz screen never skips a frame
+  const every = 1000 / frameRate();
+  frameDue = Math.min(Math.max(frameDue + every, now), now + every);   // (the upper bound makes a faster rate take effect at once)
   const dt = Math.min(clock.getDelta(), 0.05);
   const time = clock.elapsedTime;
   if (!SU.pauseCount) stepWorld(dt, time);
@@ -4342,7 +4350,6 @@ function frame() {
   const kmh = (Math.abs(camFocus().speed) * 3.6).toFixed(0);
   if (kmh !== hudKmh) { hudKmh = kmh; hudS.innerHTML = `${kmh}<small>km/h</small>`; }
   renderer.render(scene, camera);
-  requestAnimationFrame(frame);
 }
 frame();
 
