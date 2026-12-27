@@ -283,13 +283,44 @@ const FLATS = [
   { x: JOUST.x, z: JOUST.z, r: JOUST.r },
 ];
 BANK.ax = new V3(Math.cos(BANK.ang), 0, -Math.sin(BANK.ang)); BANK.az = new V3(Math.sin(BANK.ang), 0, Math.cos(BANK.ang));
+// ---- the sea and the two countries. Each country is a blob of land: its shoreline is a circle of radius r around (x, z) that
+// wobbles with the bearing (a3, p3, a5, p5). coastD() is how many metres inland of that line a point is (negative: out at sea);
+// the ground runs down from the land's own height (SHORE_IN m inland) to the sea bed (SHORE_OUT m out). The sea is one flat sheet
+// at SEA.level; you can wade SEA.wade deep, anything deeper needs wings.
+const SEA = { level: -5.2, bed: -13, wade: 0.5 };
+const SHORE_IN = 25, SHORE_OUT = 45;
+const HOME = { x: -45, z: -30, r: 265, a3: 0.09, p3: 4.5, a5: 0.05, p5: 3 };
+// the island east of the strait (js/features/island.js builds everything on it). hill, farm, lagoon: metres from its centre
+const ISLE = { x: 430, z: 20, r: 135, a3: 0.08, p3: 0.4, a5: 0.05, p5: 2.2, k: 0,
+  hill: { x: 28, z: 74, r: 27, h: 17 }, farm: { x: -14, z: -8, r: 36, y: 2 }, lagoon: { x: 40, z: -66, r: 21 }, start: { x: -84, z: 2, yaw: Math.PI / 2 } };
+const coastD = (C, x, z) => { const dx = x - C.x, dz = z - C.z, a = Math.atan2(dz, dx); return C.r * (1 + C.a3 * Math.sin(3 * a + C.p3) + C.a5 * Math.sin(5 * a + C.p5)) - Math.hypot(dx, dz); };
+const shoreK = (d) => sstep(-SHORE_OUT, SHORE_IN, d);
+HOME.inner2 = (HOME.r * (1 - HOME.a3 - HOME.a5) - SHORE_IN) ** 2;   // closer to the middle than this is never near the shore
 
 function hillsH(x, z) {
   return 2.4 * Math.sin(x * 0.021 + 1.3) * Math.sin(z * 0.017 + 0.4) + 1.2 * Math.sin(x * 0.043 + z * 0.029 + 0.7) + 0.45 * Math.sin(x * 0.093 + 2.1) * Math.cos(z * 0.081 + 0.3);
 }
 function arenaMask(x, z) { return sstep(1.2, 1.9, Math.hypot((x - COURSE.cx) / COURSE.rx, (z - COURSE.cz) / COURSE.rz)); }
-// rolling ground + levelled spots + pond basin (no bank): what the ground mesh shows
+// the island's own ground: low dry hills, one rocky hill, the levelled farm and a lagoon that dips just under the sea
+function isleH(x, z) {
+  const I = ISLE, lx = x - I.x, lz = z - I.z;
+  let h = 1.5 + 1.4 * Math.sin(x * 0.034 + 0.6) * Math.sin(z * 0.029 + 1.9) + 0.6 * Math.sin(x * 0.071 + z * 0.053);
+  const dh = Math.hypot(lx - I.hill.x, lz - I.hill.z); h += I.hill.h * Math.exp(-dh * dh / (2 * I.hill.r * I.hill.r));
+  h = lerp(h, I.farm.y, 1 - sstep(I.farm.r, I.farm.r + 22, Math.hypot(lx - I.farm.x, lz - I.farm.z)));
+  return lerp(h, SEA.level - 0.42, 1 - sstep(I.lagoon.r - 9, I.lagoon.r + 3, Math.hypot(lx - I.lagoon.x, lz - I.lagoon.z)));
+}
+// what the ground mesh shows: a country's own ground inland, running down to the sea bed at its shore
 function baseH(x, z) {
+  const hx = x - HOME.x, hz = z - HOME.z;
+  if (hx * hx + hz * hz < HOME.inner2) return homeH(x, z);
+  const dH = coastD(HOME, x, z);
+  if (dH >= SHORE_IN) return homeH(x, z);
+  const sH = shoreK(dH); if (sH > 0) return lerp(SEA.bed, homeH(x, z), sH);
+  const sI = shoreK(coastD(ISLE, x, z));
+  return sI > 0 ? lerp(SEA.bed, isleH(x, z), sI) : SEA.bed;
+}
+// the home country: rolling ground + levelled spots + pond basin (no bank)
+function homeH(x, z) {
   let h = hillsH(x, z) * arenaMask(x, z);
   for (const f of FLATS) h = lerp(h, f.h0, 1 - sstep(f.r, f.r * 2, Math.hypot(x - f.x, z - f.z)));
   h -= POND.depth * (1 - sstep(POND.r - 3, POND.r, Math.hypot(x - POND.x, z - POND.z)));
@@ -307,8 +338,10 @@ function seesawTop(x, z) {
   if (Math.abs(z - SEESAW.z) > SEESAW.W / 2 || Math.abs(u) > SEESAW.L / 2) return -Infinity;
   return SEESAW.y + SEESAW.py + SEESAW.T + u * Math.tan(SEESAW.theta);
 }
-function groundH(x, z) { return Math.max(baseH(x, z) + BANK.h * bankMask(x, z), seesawTop(x, z)); }
-function inWater(x, z) { return Math.hypot(x - POND.x, z - POND.z) < POND.r - 1.2; }
+// (never deeper than you can wade: out at sea it is the level your hooves would reach)
+function groundH(x, z) { return Math.max(baseH(x, z) + BANK.h * bankMask(x, z), seesawTop(x, z), SEA.level - SEA.wade); }
+function inWater(x, z) { return Math.hypot(x - POND.x, z - POND.z) < POND.r - 1.2 || baseH(x, z) < SEA.level - 0.12; }
+const deepSea = (x, z) => baseH(x, z) < SEA.level - SEA.wade - 0.6;
 // level each flat spot at whatever height the ground had there before it
 FLATS.forEach((f, i) => {
   let h = hillsH(f.x, f.z) * arenaMask(f.x, f.z);
@@ -327,7 +360,7 @@ const TERRAIN_GLSL = (() => {
   const n = (v) => (+v).toFixed(5);
   let s = `
     float hillsH(vec2 p){ return 2.4*sin(p.x*0.021+1.3)*sin(p.y*0.017+0.4) + 1.2*sin(p.x*0.043+p.y*0.029+0.7) + 0.45*sin(p.x*0.093+2.1)*cos(p.y*0.081+0.3); }
-    float terrainH(vec2 p){
+    float homeH(vec2 p){
       float h = hillsH(p) * smoothstep(1.2, 1.9, length(vec2((p.x - (${n(COURSE.cx)})) / ${n(COURSE.rx)}, (p.y - (${n(COURSE.cz)})) / ${n(COURSE.rz)})));`;
   for (const f of FLATS) s += `\n      h = mix(h, ${n(f.h0)}, 1.0 - smoothstep(${n(f.r)}, ${n(f.r * 2)}, length(p - vec2(${n(f.x)}, ${n(f.z)}))));`;
   s += `
@@ -336,6 +369,33 @@ const TERRAIN_GLSL = (() => {
       float blx = abs(dot(bd, vec2(${n(BANK.ax.x)}, ${n(BANK.ax.z)}))), blz = abs(dot(bd, vec2(${n(BANK.az.x)}, ${n(BANK.az.z)})));
       h += ${n(BANK.h)} * (1.0 - smoothstep(${n(BANK.hx)}, ${n(BANK.hx + 0.25)}, blx)) * (1.0 - smoothstep(${n(BANK.hz)}, ${n(BANK.hz + 0.25)}, blz));
       return h;
+    }
+    float coastD(vec2 p, vec2 c, float r, vec4 w){ vec2 d = p - c; float a = atan(d.y, d.x); return r * (1.0 + w.x * sin(3.0 * a + w.y) + w.z * sin(5.0 * a + w.w)) - length(d); }
+    float homeD(vec2 p){ return coastD(p, vec2(${n(HOME.x)}, ${n(HOME.z)}), ${n(HOME.r)}, vec4(${n(HOME.a3)}, ${n(HOME.p3)}, ${n(HOME.a5)}, ${n(HOME.p5)})); }
+    float isleD(vec2 p){ return coastD(p, vec2(${n(ISLE.x)}, ${n(ISLE.z)}), ${n(ISLE.r)}, vec4(${n(ISLE.a3)}, ${n(ISLE.p3)}, ${n(ISLE.a5)}, ${n(ISLE.p5)})); }
+    float isleH(vec2 p){
+      vec2 l = p - vec2(${n(ISLE.x)}, ${n(ISLE.z)});
+      float h = 1.5 + 1.4*sin(p.x*0.034+0.6)*sin(p.y*0.029+1.9) + 0.6*sin(p.x*0.071+p.y*0.053);
+      float dh = length(l - vec2(${n(ISLE.hill.x)}, ${n(ISLE.hill.z)})); h += ${n(ISLE.hill.h)} * exp(-dh * dh / ${n(2 * ISLE.hill.r * ISLE.hill.r)});
+      h = mix(h, ${n(ISLE.farm.y)}, 1.0 - smoothstep(${n(ISLE.farm.r)}, ${n(ISLE.farm.r + 22)}, length(l - vec2(${n(ISLE.farm.x)}, ${n(ISLE.farm.z)}))));
+      return mix(h, ${n(SEA.level - 0.42)}, 1.0 - smoothstep(${n(ISLE.lagoon.r - 9)}, ${n(ISLE.lagoon.r + 3)}, length(l - vec2(${n(ISLE.lagoon.x)}, ${n(ISLE.lagoon.z)}))));
+    }
+    bool inland(vec2 p){ vec2 d = p - vec2(${n(HOME.x)}, ${n(HOME.z)}); return dot(d, d) < ${n(HOME.inner2)}; }   // well inside the home country: skip the shore maths
+    float terrainH(vec2 p){
+      if (inland(p)) return homeH(p);
+      float dH = homeD(p);
+      if (dH >= ${n(SHORE_IN)}) return homeH(p);
+      float sH = smoothstep(${n(-SHORE_OUT)}, ${n(SHORE_IN)}, dH); if (sH > 0.0) return mix(${n(SEA.bed)}, homeH(p), sH);
+      float sI = smoothstep(${n(-SHORE_OUT)}, ${n(SHORE_IN)}, isleD(p));
+      return sI > 0.0 ? mix(${n(SEA.bed)}, isleH(p), sI) : ${n(SEA.bed)};
+    }
+    // x: how much grass grows here (none on the beaches, in the sea, on the island's farm yard, rocky hill and lagoon) · y: 1 on the island
+    vec2 landFade(vec2 p){
+      if (inland(p)) return vec2(1.0, 0.0);
+      float dI = isleD(p); vec2 l = p - vec2(${n(ISLE.x)}, ${n(ISLE.z)});
+      float isle = smoothstep(3.0, 10.0, dI) * smoothstep(${n(ISLE.farm.r - 6)}, ${n(ISLE.farm.r + 4)}, length(l - vec2(${n(ISLE.farm.x)}, ${n(ISLE.farm.z)})))
+        * smoothstep(${n(ISLE.hill.r * 0.8)}, ${n(ISLE.hill.r * 1.5)}, length(l - vec2(${n(ISLE.hill.x)}, ${n(ISLE.hill.z)}))) * smoothstep(${n(ISLE.lagoon.r + 4)}, ${n(ISLE.lagoon.r + 10)}, length(l - vec2(${n(ISLE.lagoon.x)}, ${n(ISLE.lagoon.z)})));
+      return vec2(max(smoothstep(3.0, 10.0, homeD(p)), isle * 0.6), step(-20.0, dI));
     }
     float pondFade(vec2 p){ return smoothstep(${n(POND.r - 1.5)}, ${n(POND.r + 0.3)}, length(p - vec2(${n(POND.x)}, ${n(POND.z)}))); }
     // no grass on the stable yard's hard-standing
@@ -385,26 +445,71 @@ groundMat.onBeforeCompile = (sh) => {
     vec4 t1 = texture2D(map, vMapUv);
     vec4 t2 = texture2D(map, vMapUv * 0.131 + vec2(0.31, 0.71));
     vec4 t3 = texture2D(map, vMapUv * 0.019 + vec2(0.57, 0.13));
-    diffuseColor.rgb *= t1.rgb * 0.5 + t2.rgb * 0.3 + t3.rgb * 0.2;`);
+    vec3 gcol = t1.rgb * 0.5 + t2.rgb * 0.3 + t3.rgb * 0.2;
+    diffuseColor.rgb *= mix(gcol, vTint.rgb * (0.5 + 1.5 * dot(gcol, vec3(0.3, 0.5, 0.2))), vTint.a);`).replace('void main() {', 'varying vec4 vTint;\nvoid main() {');
+  sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute vec4 tint; varying vec4 vTint;\nvoid main() {\n  vTint = tint;');
 };
+// what the ground is made of at (x, z, height h): rgb and how far it replaces the grass (0 = the home country's turf).
+// Sand on the beaches, paler then darker sand under the water, and on the island dry earth, red patches, a bare yard and a rocky hill
+const groundTint = (() => {
+  const c = new THREE.Color(), sand = new THREE.Color(0xd9c796), wetSand = new THREE.Color(0xbfe0c0), deep = new THREE.Color(0x244a52),
+    dry = new THREE.Color(0xb59a52), red = new THREE.Color(0xa8623a), yard = new THREE.Color(0xc9ad7c), rock = new THREE.Color(0x8d6f5a);
+  return (x, z, h, out, o) => {
+    let a = 0; c.setRGB(1, 1, 1);
+    const dI = coastD(ISLE, x, z);
+    if (dI > -SHORE_OUT) {
+      const I = ISLE, lx = x - I.x, lz = z - I.z;
+      c.copy(dry).lerp(red, sstep(0.15, 0.6, noise3(x * 0.045, 1.3, z * 0.05) + 0.3 * noise3(x * 0.19, 2.1, z * 0.17)) * 0.8);
+      c.lerp(yard, 1 - sstep(I.farm.r - 6, I.farm.r + 6, Math.hypot(lx - I.farm.x, lz - I.farm.z)));
+      c.lerp(rock, sstep(4.5, 9, h) * 0.9);
+      a = 0.86;
+    }
+    const b = 1 - sstep(SEA.level + 0.7, SEA.level + 2.2, h);                 // beach
+    if (b > 0) { c.lerp(sand, b); a = Math.max(a, b); }
+    if (h < SEA.level + 0.1) c.lerp(wetSand, sstep(0.1, -0.9, h - SEA.level)).lerp(deep, sstep(-0.8, -6, h - SEA.level));
+    out[o] = c.r; out[o + 1] = c.g; out[o + 2] = c.b; out[o + 3] = a;
+  };
+})();
 const ground = (() => {
   // perf: the same 2.5 m grid as before over the middle 840 m (every place you can ride is within ~210 m of the centre), then
   // 10 m cells out to the edge, where the ground is 200 m+ away and mostly fog: 340k triangles instead of 819k, same look
-  const FINE = 420, STEP = GROUND_SIZE / GROUND_SEG, COARSE = 10, H = GROUND_SIZE / 2, c = [];
-  for (let x = -H; x < -FINE; x += COARSE) c.push(x);
+  // (the fine grid runs on east over the strait and the island; everything past the shores is sea bed)
+  const FINE = 420, FINE_E = 590, STEP = GROUND_SIZE / GROUND_SEG, COARSE = 10, H = GROUND_SIZE / 2, c = [], cx = [];
+  for (let x = -H; x < -FINE; x += COARSE) { c.push(x); cx.push(x); }
   for (let x = -FINE; x < FINE; x += STEP) c.push(x);
+  for (let x = -FINE; x < FINE_E; x += STEP) cx.push(x);
   for (let x = FINE; x <= H; x += COARSE) c.push(x);
-  const n = c.length - 1, g = new THREE.PlaneGeometry(1, 1, n, n);
-  const pa = g.attributes.position, uv = g.attributes.uv;
-  for (let iy = 0, i = 0; iy <= n; iy++) for (let ix = 0; ix <= n; ix++, i++) {
-    const x = c[ix], z = c[iy];
-    pa.setXYZ(i, x, baseH(x, z), z); uv.setXY(i, (x + H) / GROUND_SIZE, 1 - (z + H) / GROUND_SIZE);
+  for (let x = FINE_E; x <= H + 200; x += COARSE) cx.push(x);
+  const nx = cx.length - 1, n = c.length - 1, g = new THREE.PlaneGeometry(1, 1, nx, n);
+  const pa = g.attributes.position, uv = g.attributes.uv, tint = new Float32Array(pa.count * 4);
+  for (let iy = 0, i = 0; iy <= n; iy++) for (let ix = 0; ix <= nx; ix++, i++) {
+    const x = cx[ix], z = c[iy], h = baseH(x, z);
+    pa.setXYZ(i, x, h, z); uv.setXY(i, (x + H) / GROUND_SIZE, 1 - (z + H) / GROUND_SIZE);
+    groundTint(x, z, h, tint, i * 4);
   }
+  g.setAttribute('tint', new THREE.BufferAttribute(tint, 4));
   g.computeVertexNormals();
   return new THREE.Mesh(g, groundMat);
 })();
 ground.receiveShadow = true;
 scene.add(ground);
+// the sea: one big sheet, a little see-through so the sand shows in the shallows, with ripples that drift
+const sea = (() => {
+  const S = 256, cv = document.createElement('canvas'); cv.width = cv.height = S;
+  const g = cv.getContext('2d'), im = g.createImageData(S, S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const u = x / S * TAU, v = y / S * TAU;
+    const w = 0.5 + 0.2 * Math.sin(u * 3 + Math.sin(v * 2) * 1.3) + 0.16 * Math.sin(v * 5 + Math.sin(u * 3) * 1.1) + 0.1 * Math.sin((u + v) * 9) + 0.06 * Math.sin((u * 2 - v) * 13);
+    const k = (y * S + x) * 4; im.data[k] = im.data[k + 1] = im.data[k + 2] = clamp(w, 0, 1) * 255; im.data[k + 3] = 255;
+  }
+  g.putImageData(im, 0, 0);
+  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(500, 500);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(7000, 7000).rotateX(-Math.PI / 2),
+    new THREE.MeshStandardMaterial({ color: 0x1d7896, roughness: 0.22, metalness: 0.15, bumpMap: t, bumpScale: 1.2, transparent: true, opacity: 0.76, depthWrite: false }));
+  m.position.set(200, SEA.level, 0); m.renderOrder = -1;
+  scene.add(m);
+  return m;
+})();
 
 // ---------------------------------------------------------------- infinite grass blades (wrapped around a moving centre)
 const GRASS_R = 70, GRASS_N = MOBILE ? 80000 : 220000;
@@ -443,7 +548,7 @@ const grass = (() => {
       uniform vec3 uCenter, uHorse; uniform float uR, uTime;
       attribute vec2 aOffset, aScale; attribute float aRot, aVar;
       ${TERRAIN_GLSL}
-      varying float vH, vVar, vDepth;
+      varying float vH, vVar, vDepth, vIsle;
       void main(){
         vec2 rel = mod(aOffset - uCenter.xz + uR * 0.5, uR) - uR * 0.5;
         vec2 wp = uCenter.xz + rel;
@@ -454,6 +559,8 @@ const grass = (() => {
         vec3 vb = (viewMatrix * vec4(wp.x, 0.0, wp.y, 1.0)).xyz;
         float wz = -vb.z + 8.0;
         if (fade <= 0.0 || wz < 0.0 || abs(vb.x) * projectionMatrix[0][0] > wz + 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+        vec2 land = landFade(wp); fade *= land.x; vIsle = land.y;
+        if (fade <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
         float h = position.y;
         vec3 p = vec3(position.x * aScale.x, h * aScale.y * fade, 0.0);
         float c = cos(aRot), s = sin(aRot);
@@ -470,9 +577,9 @@ const grass = (() => {
       }`,
     fragmentShader: `
       uniform vec3 uBase, uTip, fogColor, uLight; uniform float fogNear, fogFar;
-      varying float vH, vVar, vDepth;
+      varying float vH, vVar, vDepth, vIsle;
       void main(){
-        vec3 col = mix(uBase, uTip, vH) * (0.75 + 0.5 * vVar);
+        vec3 col = mix(mix(uBase, vec3(0.3, 0.24, 0.08), vIsle), mix(uTip, vec3(0.6, 0.48, 0.2), vIsle), vH) * (0.75 + 0.5 * vVar);   // dry gold on the island
         col *= (0.55 + 0.6 * vH) * uLight;
         col = mix(col, fogColor, smoothstep(fogNear, fogFar, vDepth));
         gl_FragColor = vec4(col, 1.0);
@@ -554,12 +661,13 @@ function updateScatterLOD(cam) {
     blobs.push(g);
   }
   const crownGeo = mergeGeometries(blobs.map(g => { g.deleteAttribute('normal'); g.deleteAttribute('uv'); return mergeVertices(g); })); crownGeo.computeVertexNormals();
-  const N = 420;
+  const N = 240;                                               // all on the home country (the island grows its own: js/features/island.js)
+  const onHome = (x, z, m) => coastD(HOME, x, z) > m;
   const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x4a3828, roughness: 1 }), N);
   const crowns = new THREE.InstancedMesh(crownGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }), N);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new V3(), p = new V3(), c = new THREE.Color();
   for (let i = 0; i < N; i++) {
-    let x, z; do { x = rnd(-650, 650); z = rnd(-650, 650); } while (Math.hypot(x, z) < 25 || nearFeature(x, z, 14));
+    let x, z; do { x = rnd(-380, 280); z = rnd(-360, 300); } while (!onHome(x, z, 16) || Math.hypot(x, z) < 25 || nearFeature(x, z, 14));
     const k = rnd(0.7, 1.6), y = baseH(x, z);
     colliders.push({ type: 'tree', x, z, y, r: 0.32 * k, h: Infinity });
     p.set(x, y - 0.15, z); q.setFromAxisAngle(new V3(0, 1, 0), rnd(0, TAU)); s.set(k, k * rnd(0.85, 1.25), k);
@@ -572,10 +680,10 @@ function updateScatterLOD(cam) {
   const pa = rockGeo.attributes.position;
   for (let k = 0; k < pa.count; k++) { const v = new V3().fromBufferAttribute(pa, k); v.multiplyScalar(0.8 + hash3(v.clone().multiplyScalar(3)) * 0.35); v.y *= 0.6; pa.setXYZ(k, v.x, v.y, v.z); }
   rockGeo.computeVertexNormals();
-  const R = 360;
+  const R = 180;
   const rocks = new THREE.InstancedMesh(rockGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), R);
   for (let i = 0; i < R; i++) {
-    let x, z; do { x = rnd(-500, 500); z = rnd(-500, 500); } while (Math.hypot(x, z) < 8 || nearFeature(x, z, 2));
+    let x, z; do { x = rnd(-380, 280); z = rnd(-360, 300); } while (!onHome(x, z, 2) || Math.hypot(x, z) < 8 || nearFeature(x, z, 2));
     const k = Math.pow(Math.random(), 3) * 1.6 + 0.15, y = baseH(x, z);
     p.set(x, y - k * 0.15, z); q.setFromEuler(new THREE.Euler(rnd(-0.2, 0.2), rnd(0, TAU), rnd(-0.2, 0.2))); s.set(k * rnd(0.8, 1.4), k, k * rnd(0.8, 1.4));
     if (k * 0.5 > 0.2) colliders.push({ type: 'rock', x, z, y, r: 0.9 * k * (s.x + s.z) / (2 * k), h: k * 0.5 });
@@ -817,6 +925,9 @@ const stallBoxes = [];       // box interiors for the resident horses: { x, z, y
 // the giraffe is too tall for a box and the unicorn needs room for its wings: they live on the grass either side of the drive, outside the gateway
 const OUT_HOMES = [{ name: 'Acacia', x: STABLE.x + 43, z: STABLE.z - 17, yaw: 0, hay: null }, { name: 'Stardust', x: STABLE.x + 43, z: STABLE.z + 3, yaw: Math.PI, hay: null },
   { name: 'Ember', x: STABLE.x + 54, z: STABLE.z + 14, yaw: -Math.PI / 2, hay: null }];
+// the island's three stand under the ranch's open shelter (metres from the ranch's middle: js/features/island.js builds it around them)
+const ISLE_HOMES = [['Sirocco', -8], ['Mistral', 0], ['Zigzag', 8]].map(([name, lx]) => ({ name, x: ISLE.x + ISLE.farm.x + lx, z: ISLE.z + ISLE.farm.z + 16.5, yaw: Math.PI, hay: null, isle: true }));
+OUT_HOMES.push(...ISLE_HOMES);
 const homeOf = (i) => stallBoxes[i] ?? OUT_HOMES[i - stallBoxes.length];
 const PLACES = {};           // named spots in the yard, in world coordinates, for the feature modules (SU.world.places)
 (() => {
@@ -1904,13 +2015,35 @@ const BREEDS = [
     mane: 'spikes', maneL: 1.5, forelock: 0, tail: 'dragon', tailL: 1.75, tailW: 1, feather: false, pattern: 'dragon',
     wings: 0xe0672c, wingStyle: 'bat', horns: 0xeadfc2,
   },
+  // ---- the three that live on Sun Island (home: ISLE_HOMES)
+  {
+    name: 'Arabian', kind: 'Horse', desc: 'Golden chestnut, fine head, high tail',
+    S: 0.95, k: 0.98, kw: 0.9, bodyW: 0.93, bodyH: 0.97, neckL: 1.08, neckW: 0.9, headS: 1.14, headL: 0.94, earL: 0.95, earW: 0.9, speed: 1.06,
+    coat: 0xb9772f, top: 0.2, points: 0x9a5f25, hair: 0xe3c58b, muzzle: 0x3a2a20, hoof: 0x3a302a, sheen: 0xf2c98a,
+    blaze: 'star', socks: [true, false, false, true],
+    mane: 'flat', maneL: 1.3, forelock: 1.2, tail: 'full', tailL: 1.2, tailW: 0.9, feather: false, pattern: null,
+  },
+  {
+    name: 'Camargue', kind: 'Horse', desc: 'White, sturdy, thick mane',
+    S: 0.9, k: 0.94, kw: 1.1, bodyW: 1.08, bodyH: 1.04, neckL: 0.94, neckW: 1.12, headS: 1.28, headL: 1, earL: 0.9, earW: 1, speed: 0.92,
+    coat: 0xe9e5dc, top: 0.05, points: 0xcfc9be, hair: 0xf4f1e8, muzzle: 0x4a4340, hoof: 0x2e2925, sheen: 0xffffff,
+    blaze: null, socks: [false, false, false, false],
+    mane: 'thick', maneL: 1.7, forelock: 1.8, tail: 'full', tailL: 1.25, tailW: 1.2, feather: false, pattern: null,
+  },
+  {
+    name: 'Zebra', kind: 'Zebra', desc: 'Black and white stripes, upright mane',
+    S: 0.86, k: 0.94, kw: 1.04, bodyW: 1.06, bodyH: 1.02, neckL: 0.9, neckW: 1.12, headS: 1.3, headL: 1.02, earL: 1.35, earW: 1.2, speed: 0.98,
+    coat: 0xf1ede4, top: 0.03, points: 0xe6e1d6, hair: 0x1a1614, muzzle: 0x1c1715, hoof: 0x24201d, sheen: 0xffffff,
+    blaze: null, socks: [false, false, false, false],
+    mane: 'upright', maneL: 1.2, forelock: 0, tail: 'tuft', tailL: 1.1, tailW: 1, feather: false, pattern: 'zebra',
+  },
 ];
 
 function noise3(x, y, z) {
   return Math.sin(x * 1.7 + Math.sin(z * 1.3)) * Math.sin(y * 2.1 + Math.sin(x * 0.9)) * Math.sin(z * 1.9 + Math.sin(y * 1.1));
 }
 const _belly = new THREE.Color(0xe8d887);
-const _white = new THREE.Color(WHITE), _light = new THREE.Color(0xddd5ca), _dark = new THREE.Color(0x3e342e), _patch = new THREE.Color(0x9c5a2b), _p = new V3();
+const _white = new THREE.Color(WHITE), _light = new THREE.Color(0xddd5ca), _dark = new THREE.Color(0x3e342e), _patch = new THREE.Color(0x9c5a2b), _stripe = new THREE.Color(0x191513), _p = new V3();
 const PATTERNS = {
   pinto(out, p) {
     const n = noise3(p.x * 2.3 + 3.1, p.y * 2.6 + 1.7, p.z * 2.1 + 0.4) + 0.45 * noise3(p.x * 6 + 1, p.y * 6 + 2, p.z * 6 + 3);
@@ -1938,6 +2071,12 @@ const PATTERNS = {
   dragon(out, p, part, sa) {
     out.multiplyScalar(0.84 + 0.24 * smooth(clamp(noise3(p.x * 23 + 1.3, p.y * 21 + 0.4, p.z * 22 + 2.2) + 0.5, 0, 1)));
     if ((part === 'body' || part === 'neck') && sa < 0) out.lerp(_belly, 0.9 * smooth(clamp((-sa - 0.3) / 0.35, 0, 1)));
+  },
+  // zebra: black stripes across the body and neck, rings round the legs
+  zebra(out, p, part, sa) {
+    const w = 1.3 * noise3(p.x * 2.1 + 0.7, p.y * 2.3, p.z * 1.9 + 1.1);
+    const f = part === 'leg' ? p.y * 44 : part === 'neck' || part === 'head' ? (p.z * 0.75 + p.y * 0.65) * 40 + w : p.z * 31 - Math.abs(sa) * 2.2 * Math.sign(p.z - 0.1) + w;
+    out.lerp(_stripe, 0.93 * smooth(clamp(Math.sin(f) * 2.4 + 0.25, 0, 1)));
   },
   donkey(out, p, part, sa) {
     if (part === 'body' || part === 'neck' || part === 'leg') {
@@ -3079,7 +3218,7 @@ setGait(0);
 // animal picker: one small chip shows who you are with. ‹ › (or Tab / Shift+Tab) go round the animals; a click on the name opens the list
 const breedBox = document.getElementById('breeds'), pickCur = breedBox.querySelector('.cur'), pickList = breedBox.querySelector('.list');
 const swatchOf = (b) => {
-  const a = '#' + new THREE.Color(b.coat).getHexString(), c = '#' + new THREE.Color(b.pattern === 'pinto' ? WHITE : b.pattern === 'giraffe' ? 0x9c5a2b : b.wingStyle ? b.wings : b.hair).getHexString();
+  const a = '#' + new THREE.Color(b.coat).getHexString(), c = '#' + new THREE.Color(b.pattern === 'pinto' ? WHITE : b.pattern === 'giraffe' ? 0x9c5a2b : b.pattern === 'zebra' ? 0x191513 : b.wingStyle ? b.wings : b.hair).getHexString();
   return `<span class="sw" style="background:linear-gradient(135deg, ${a} 55%, ${c} 55%)"></span>`;
 };
 const showList = (on) => { pickList.hidden = !on; pickCur.setAttribute('aria-expanded', String(on)); };
@@ -3124,7 +3263,7 @@ addEventListener('keydown', (e) => {
     if (k === ' ') spacePress();
     if (k === 'm' || k === 'M') setMuted(!muted);
     if (k === 'Tab') { showList(false); cycleHorse(e.shiftKey ? -1 : 1); }
-    if (k.length === 1 && k >= '1' && k <= String(BREEDS.length)) switchToHorse(+k - 1);
+    if (k.length === 1 && k >= '1' && k <= String(Math.min(9, BREEDS.length))) switchToHorse(+k - 1);
   }
   keys[k] = true;
 });
@@ -3240,6 +3379,11 @@ function crash(hit, v, air) {
 function checkCollisions(dt) {
   const B = H.B, S = B.S, J = st.jump;
   if (altitude(st) > 30) return;                              // far above everything
+  // the sea: you can wade in the shallows, but only wings cross deep water (you may always turn back towards the shore)
+  if (!st.fly && deepSea(st.x, st.z) && baseH(st.x, st.z) < baseH(st.prevX, st.prevZ)) {
+    st.x = st.prevX; st.z = st.prevZ; st.speed = 0;
+    if (performance.now() - (SEA.toldT ?? -1e9) > 6000) { SEA.toldT = performance.now(); toast('The sea is too deep here: only wings can cross it', 'warn'); }
+  }
   const fx = Math.sin(st.yaw), fz = Math.cos(st.yaw);
   const FL = st.fly, air = !!(J && J.state === 'air') || !!FL;
   const tuck = 0.3 * S * B.k;                                 // hooves tuck up while airborne
@@ -3342,6 +3486,7 @@ const COURSES = [
   { key: 'sky', name: 'Sky course' },       // rings in the air for the animal with wings (js/features/sky.js)
   { key: 'space', name: 'Space course' },   // far above the clouds: gates, planets and flying saucers (js/features/space.js)
   { key: 'joust', name: 'Jousting lists' }, // rings, a quintain and a knight to tilt against (js/features/joust.js)
+  { key: 'island', name: 'Sun Island' },    // the other country, across the strait (js/features/island.js)
 ];
 const SKY_START = { x: STABLE.x + 60, z: STABLE.z - 7, yaw: Math.PI / 2 };   // on the grass outside the yard's gateway, facing east
 let courseIdx = 0;
@@ -3380,6 +3525,13 @@ function placeAtStart() {
     // at the south end of the lists, on the lane beside the tilt (it is on your left), facing north
     st.x = JOUST.x - JOUST.lane; st.z = JOUST.z - JOUST.len / 2 + 2; st.yaw = 0; st.prevX = st.x; st.prevZ = st.z;
     camState.yaw = st.yaw; camState.pos.set(st.x, JOUST.y + 2.5, st.z - 7);
+    return;
+  }
+  if (COURSES[courseIdx].key === 'island') {
+    // on the track up from the island's west beach, facing the ranch
+    const S0 = ISLE.start;
+    st.x = ISLE.x + S0.x; st.z = ISLE.z + S0.z; st.yaw = S0.yaw; st.prevX = st.x; st.prevZ = st.z;
+    camState.yaw = st.yaw; camState.pos.set(st.x - Math.sin(st.yaw) * 7, groundH(st.x, st.z) + 2.5, st.z - Math.cos(st.yaw) * 7);
     return;
   }
   if (COURSES[courseIdx].key === 'sky') {
@@ -3487,7 +3639,9 @@ function updateRig(R, s, ctl, dt, time) {
     FL.pitch = damp(FL.pitch ?? 0, clamp(-FL.vy * 0.05, -0.26, 0.15), 4, dt);
     jPitch = FL.pitch; jNeck = -0.08 + FL.pitch * 0.3; jW = 0.7; jTail = 0.3; jCrouch = 0;
   }
-  const moveSpeed = s.stun > 0 ? 0 : J && J.state !== 'land' ? Math.max(s.speed, 2.4 * SM) : s.speed;
+  // over open water a sea wind carries a flying animal along, so the crossing is short
+  if (ctl.player) s.seaK = damp(s.seaK ?? 0, FL && s.speed > 1 && deepSea(s.x, s.z) ? 1 : 0, 1.6, dt);
+  const moveSpeed = (s.stun > 0 ? 0 : J && J.state !== 'land' ? Math.max(s.speed, 2.4 * SM) : s.speed) * (1 + 1.1 * (s.seaK ?? 0));
   s.prevX = s.x; s.prevZ = s.z;
   s.x += Math.sin(s.yaw) * moveSpeed * dt + s.rvx * dt;
   s.z += Math.cos(s.yaw) * moveSpeed * dt + s.rvz * dt;
@@ -3908,6 +4062,7 @@ function updateAutoWeather(dt) {
 }
 const LIGHT_REF = (() => { const T = TIMES[1]; return 0.42 * T.sunI * new V3(...T.sun).normalize().y + 0.55 * T.hemiI; })();
 const SPACE_TOP = new THREE.Color(0x02030c), SPACE_HOR = new THREE.Color(0x0a1030);
+const _warmSky = new THREE.Color(0xffe9c4), _warmSun = new THREE.Color(0xffe2b0), _warmTop = new THREE.Color(0x2f7fd8), _warmHor = new THREE.Color(0xf0dcb4);
 function updateEnv(dt) {
   const k = 1 - Math.exp(-envRate * dt);
   for (const key in envTgt) {
@@ -3922,7 +4077,12 @@ function updateEnv(dt) {
   const sk = SPACE.k = st ? smooth(clamp((altitude(st) - SPACE.fade) / (SPACE.floor - 10 - SPACE.fade), 0, 1)) : 0;
   const near = lerp(e.near, 500, sk), far = lerp(e.far, 1400, sk);
   sky.material.uniforms.top.value.copy(e.top).lerp(SPACE_TOP, sk);
-  FOG.copy(e.hor).lerp(SPACE_HOR, sk); scene.fog.color.copy(FOG); scene.fog.near = near; scene.fog.far = far;
+  // the island has its own light: warmer, clearer air (ISLE.k: 1 on the island, 0 from the middle of the strait)
+  const F0 = st ? camFocus() : null, ik = ISLE.k = F0 ? smooth(clamp(1 + coastD(ISLE, F0.x, F0.z) / 55, 0, 1)) * (1 - sk) : 0;
+  if (ik > 0) { hemi.color.lerp(_warmSky, 0.45 * ik); sun.color.lerp(_warmSun, 0.5 * ik); sun.intensity *= 1 + 0.12 * ik; sky.material.uniforms.top.value.lerp(_warmTop, 0.5 * ik); }
+  FOG.copy(e.hor).lerp(_warmHor, 0.5 * ik).lerp(SPACE_HOR, sk); scene.fog.color.copy(FOG); scene.fog.near = near; scene.fog.far = far * (1 + 0.5 * ik);
+  SEA.t = (SEA.t ?? 0) + dt; sea.material.bumpMap.offset.set(SEA.t * 0.004, SEA.t * 0.0027);
+  sea.material.bumpScale = 1.2 / (1 + Math.max(0, camera.position.y - SEA.level) / 50);   // from high up the ripples would only shimmer
   const gu = grass.material.uniforms; gu.fogNear.value = near; gu.fogFar.value = far;
   renderer.toneMappingExposure = e.exp;
   const li = (0.42 * e.sunI * Math.max(0.03, e.sun.y) + 0.55 * e.hemiI) / LIGHT_REF;
@@ -4288,6 +4448,10 @@ function updatePerson(dt, time) {
 // on foot you can't walk through walls, trees, fences or horses
 function collidePerson(P) {
   const r = 0.25 * P.size;
+  if (deepSea(P.x, P.z)) {                                      // too deep to walk: back up the slope of the sea bed
+    const gx = baseH(P.x + 0.5, P.z) - baseH(P.x - 0.5, P.z), gz = baseH(P.x, P.z + 0.5) - baseH(P.x, P.z - 0.5), g = Math.hypot(gx, gz) || 1;
+    P.x += gx / g * 0.25; P.z += gz / g * 0.25;
+  }
   for (const c of colliders) {
     if (c.h !== Infinity && c.type !== 'rock') continue;
     const dx = P.x - c.x, dz = P.z - c.z, d = Math.hypot(dx, dz), min = c.r + r;
@@ -4512,7 +4676,7 @@ Object.assign(SU, {
   THREE, mergeGeometries, scene, camera, renderer, clock, MOBILE,
   gfx: Object.assign(gfx, { grass, sun, GRASS_N, herd }),     // for js/features/perf.js (quality governor, rig batching)
   util: { clamp, lerp, damp, smooth, TAU },
-  world: { groundH, colliders, walls, fences, haySpots, roofs, interiors, stallBoxes, places: PLACES, STABLE, TRAIL, COURSE, PONY_ARENA, MEADOW, SKY_START, SPACE, floorH, JOUST },
+  world: { groundH, colliders, walls, fences, haySpots, roofs, interiors, stallBoxes, places: PLACES, STABLE, TRAIL, COURSE, PONY_ARENA, MEADOW, SKY_START, SPACE, floorH, JOUST, SEA, HOME, ISLE, coastD, baseH, inWater, deepSea },
   horses, BREEDS, PERSONS, courses: COURSES, buildHorse, buildPerson, newRigState, updateRig, horseOf, poseStanding, score,
   // where you are standing (on foot) or sitting (riding), in world coordinates
   personPos(out = {}) { const P = player; if (P.mode === 'free' || P.mode === 'toTake') { out.x = P.x; out.z = P.z; } else { P.group.getWorldPosition(_pp); out.x = _pp.x; out.z = _pp.z; } return out; },
@@ -4528,7 +4692,7 @@ Object.defineProperties(SU, {
   course: { get: () => COURSES[courseIdx].key },
 });
 // each feature is a module exporting init(SU); a feature that fails to load never takes the game down with it
-const FEATURES = ['ui', 'galop', 'care', 'safety', 'figures', 'pasture', 'perf', 'multi', 'chrono', 'sky', 'space', 'joust'];
+const FEATURES = ['ui', 'galop', 'care', 'safety', 'figures', 'pasture', 'perf', 'multi', 'chrono', 'sky', 'space', 'joust', 'island'];
 SU.ready = (async () => {
   for (const name of FEATURES) {
     try { const m = await import(`./js/features/${name}.js`); if (m.init) await m.init(SU); SU.features[name] ??= true; }

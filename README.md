@@ -2,7 +2,7 @@
 
 A 3D horse-riding and show-jumping game in a single HTML file, built with [three.js](https://threejs.org/).
 
-Ride one of eight animals (five horses and ponies, a giraffe, a unicorn and a dragon that fly all the way to space) around a ten-fence show-jumping arena or a smaller pony arena, then head out over rolling hills to a cross-country course with a bank and a water jump. Time your jumps to go clear: run into a fence, rock or tree and your horse stops dead.
+Ride one of eleven animals (five horses and ponies, a giraffe, a unicorn and a dragon that fly all the way to space, and an Arabian, a Camargue horse and a zebra who live on an island across the sea) around a ten-fence show-jumping arena or a smaller pony arena, then head out over rolling hills to a cross-country course with a bank and a water jump. Time your jumps to go clear: run into a fence, rock or tree and your horse stops dead.
 
 Back at the yard, a French *ferme équestre*, you look after your horse, ride school figures in the manège, turn horses out to the pré, and revise for the **Galop 1** (the first French riding exam). The yard, the care activities and the Galop 1 trainer are in French.
 
@@ -36,7 +36,7 @@ Then go to http://localhost:8765.
 | T | Time of day: dawn, day, golden hour, dusk |
 | Y | Pick the weather: clear, cloudy, rain, fog (switches to manual weather) |
 | U | Auto weather on/off |
-| C | Change course: show-jumping arena, pony arena, cross-country, stable yard, trail course, sky course, space course, jousting lists |
+| C | Change course: show-jumping arena, pony arena, cross-country, stable yard, trail course, sky course, space course, jousting lists, Sun Island |
 | R | Reset the course and score |
 | M | Sound on/off |
 | Drag / scroll | Orbit and zoom the camera |
@@ -101,6 +101,22 @@ The **space course** (press C until you reach it) starts on the violet planet, o
 animal. Fly through the ten blue star gates in order, with a trail of little stars showing the way. Three saucers patrol across the
 route and rocks sit beside it: each bump adds 3 seconds. After the last gate, land on the green planet where the aliens live to
 stop the clock. Your best round (most gates, then fastest) is kept. R starts again.
+
+## Sun Island
+
+The green country you start in is now surrounded by sea, and east of it, across a narrow strait, lies a second country:
+**Sun Island**, dry and golden, with palms, flat-topped acacias, cacti, red rocks and a rocky hill.
+
+- **Getting there:** fly. Take the unicorn or the dragon, head east past the jousting lists (a signpost on the shore points the
+  way, and the red and white lighthouse on the island's cape shows where to aim) and cross the water. A sea wind carries anything
+  that flies over open water, so the crossing itself takes a few seconds. Or press C until you reach **Sun Island** to start there.
+- **The sea:** any animal can wade in the shallows, but only wings cross deep water.
+- **The ranch:** white walls and red tiles, with an open shelter where the island's three animals live: **Sirocco** the Arabian,
+  **Mistral** the Camargue horse and **Zigzag** the zebra. Pick them from the animal list like the others. There is a house, a
+  round corral, a well and a wind pump that turns.
+- **Wildlife:** flamingos in the lagoon, turtles on the west beach, dolphins leaping in the strait and three wild zebras
+  grazing under the acacias (gallop at them and they trot away).
+- **From space** you can see both countries and the sea between them.
 
 ## Jousting
 
