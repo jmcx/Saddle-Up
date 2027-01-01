@@ -12,6 +12,9 @@ const CREDITS = [
     ['Poly Haven (modèles, textures et ciels)', 'CC0', 'https://polyhaven.com', ''],
     ['ambientCG (textures)', 'CC0', 'https://ambientcg.com', ''],
   ]],
+  ['Les montagnes', [
+    ['Terrain Tiles : relief réel du Cervin, du Mont Blanc, des Tre Cime, de l’Eiger, des Torres del Paine et des Écrins', 'sources ouvertes', 'https://github.com/tilezen/joerd/blob/master/docs/attribution.md', 'Relief réduit et assemblé. Données : Mapzen, SRTM et GMTED2010 (USGS), EU-DEM (produit avec des données Copernicus, financées par l’Union européenne), © offene Daten Österreichs – Digitales Geländemodell (DGM) Österreich.'],
+  ]],
   ['Les planètes', [
     ['Solar System Scope (cartes des planètes)', 'CC BY 4.0', 'https://www.solarsystemscope.com/textures/', 'Cartes réduites ; deux sont recolorées.'],
   ]],
@@ -20,7 +23,7 @@ const CREDITS = [
     ['N8AO par N8python (ombres de contact)', 'CC0', 'https://github.com/N8python/n8ao', ''],
   ]],
 ];
-const LICENCES = { 'CC BY 4.0': 'https://creativecommons.org/licenses/by/4.0/', 'CC0': 'https://creativecommons.org/publicdomain/zero/1.0/', 'MIT': 'https://opensource.org/license/mit' };
+const LICENCES = { 'sources ouvertes': 'https://github.com/tilezen/joerd/blob/master/docs/attribution.md', 'CC BY 4.0': 'https://creativecommons.org/licenses/by/4.0/', 'CC0': 'https://creativecommons.org/publicdomain/zero/1.0/', 'MIT': 'https://opensource.org/license/mit' };
 const CSS = `
 #su-credits { font: inherit; font-size: 11.5px; color: rgba(255,255,255,0.85); background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-decoration: underline; pointer-events: auto; }
 #su-credits:hover { color: #fff; }

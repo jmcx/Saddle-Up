@@ -25,14 +25,14 @@ export function init(SU) {
   const NEXT = 0xffd23f, AHEAD = 0xd9b869, DONE = 0x8fd98a, MISSED = 0xb9a6a0;
   const paint = (i, c) => { rings.setColorAt(i, col.set(c)); rings.instanceColor.needsUpdate = true; };
   for (let i = 0; i < N; i++) { place(i, 1); rings.setColorAt(i, col.set(AHEAD)); }
-  rings.frustumCulled = false; scene.add(rings);
+  const shown3d = [rings]; rings.frustumCulled = false; scene.add(rings);
 
   // ---- the star trail between the rings
   {
     const pts = curve.getSpacedPoints(Math.round(curve.getLength() / 7)).filter(p => p.y > y0 + 3 && !centres.some(c => c.distanceTo(p) < 4.5));
     const stars = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.22), new THREE.MeshBasicMaterial({ color: 0xfff2b0, fog: false }), pts.length);
     pts.forEach((p, i) => { m4.compose(p, q.identity(), one); stars.setMatrixAt(i, m4); });
-    stars.frustumCulled = false; scene.add(stars);
+    stars.frustumCulled = false; scene.add(stars); shown3d.push(stars);
   }
   // ---- clouds beside the way (never on it)
   {
@@ -46,7 +46,7 @@ export function init(SU) {
     }
     const clouds = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x8d96a6, emissiveIntensity: 0.55 }), puffs.length);
     puffs.forEach(([x, y, z, r], i) => { m4.compose(new V3(x, y, z), q.identity(), sc.set(r * 1.25, r * 0.75, r)); clouds.setMatrixAt(i, m4); });
-    clouds.frustumCulled = false; scene.add(clouds);
+    clouds.frustumCulled = false; scene.add(clouds); shown3d.push(clouds);
   }
 
   // ---- the little board under the banner
@@ -78,6 +78,7 @@ body.touch #su-sky { top: auto; bottom: 236px; }
   SU.on('reset', () => { if (SU.course === 'sky') restart(); });
   const p = new V3(), d = new V3();
   function tick(dt, time) {
+    const here = SU.course === 'sky'; if (rings.visible !== here) for (const m of shown3d) m.visible = here;      // the rings only hang in the sky while you play
     const on = SU.course === 'sky' && !SU.features.chrono?.race && !SU.features.chrono?.lobby;
     if (!on) { if (shown) show(''); return; }
     const s = SU.st, B = SU.H?.B, riding = SU.player?.mode === 'ride';
