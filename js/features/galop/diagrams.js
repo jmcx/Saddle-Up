@@ -183,6 +183,7 @@ async function build(SU, onProgress) {
     } finally {
       r.setRenderTarget(saved.rt); r.setViewport(saved.vp); r.setScissor(saved.sc); r.setScissorTest(saved.st);
       r.setClearColor(saved.cc, saved.ca); r.toneMappingExposure = saved.exp; r.shadowMap.autoUpdate = saved.au; r.shadowMap.needsUpdate = saved.nu; r.autoClear = saved.ac;
+      SU.redraw?.();
     }
   };
   const proj = (p) => { v.copy(p).project(cam); return [+((v.x + 1) / 2).toFixed(4), +((1 - v.y) / 2).toFixed(4)]; };
