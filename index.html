@@ -129,7 +129,9 @@ if (/[?&]seed=\d+/.test(location.search)) { let a = +location.search.match(/seed
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+  "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+  "postprocessing": "./js/vendor/postprocessing-stub.js"
 } }
 </script>
 </head>
@@ -161,6 +163,8 @@ if (/[?&]seed=\d+/.test(location.search)) { let a = +location.search.match(/seed
 <script type="module">
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const V3 = THREE.Vector3;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -206,34 +210,106 @@ scene.fog = new THREE.Fog(FOG, 40, 320);
 
 const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 1500);
 
+// ---- finishing: the picture is drawn into a buffer, then given contact shading (corners, creases and the ground under things
+// darken a little: N8AO, CC0, js/vendor), a faint glow round the brightest highlights, and only then its tones and colours.
+// gfx.post = false (or the files failing to load) draws straight to the screen as before.
+const post = await (async () => {
+  try {
+    const [{ EffectComposer }, { UnrealBloomPass }, { OutputPass }, { SMAAPass }, { N8AOPass }] = await Promise.all([
+      import('three/addons/postprocessing/EffectComposer.js'), import('three/addons/postprocessing/UnrealBloomPass.js'),
+      import('three/addons/postprocessing/OutputPass.js'), import('three/addons/postprocessing/SMAAPass.js'), import('./js/vendor/N8AO.js')]);
+    const composer = new EffectComposer(renderer);
+    const ao = new N8AOPass(scene, camera, innerWidth, innerHeight);
+    Object.assign(ao.configuration, { aoRadius: 1.1, distanceFalloff: 1.0, intensity: 2.4, halfRes: true, depthAwareUpsampling: true, gammaCorrection: false, transparencyAware: false });
+    ao.setQualityMode('Medium');
+    const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.16, 0.6, 1.15);   // strength, radius, threshold (only what is brighter than white)
+    const smaa = new SMAAPass(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
+    composer.addPass(ao); composer.addPass(bloom); composer.addPass(new OutputPass()); composer.addPass(smaa);
+    return { composer, ao, bloom, smaa };
+  } catch (e) { console.warn('finishing passes not loaded, drawing plainly', e); return null; }
+})();
+gfx.post = !!post;
+gfx.setPixelRatio = (pr) => { renderer.setPixelRatio(pr); post?.composer.setPixelRatio(pr); };
+function drawFrame() { if (post && gfx.post) post.composer.render(); else renderer.render(scene, camera); }
+
 const sunDir = new V3(-0.45, 0.75, -0.5).normalize();
 const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x5b6a3c, 1.1);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff1dd, 2.6);
 sun.castShadow = true;
-sun.shadow.mapSize.setScalar(MOBILE ? 1024 : 2048);
-const sc = sun.shadow.camera; sc.left = -9; sc.right = 9; sc.top = 9; sc.bottom = -9; sc.near = 1; sc.far = 80;
+// shadows reach 22 m around you (they used to stop at 9 m), as sharp as before: a map twice as wide
+sun.shadow.mapSize.setScalar(MOBILE ? 1024 : 4096);
+const sc = sun.shadow.camera; sc.left = -22; sc.right = 22; sc.top = 22; sc.bottom = -22; sc.near = 1; sc.far = 80;
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
 scene.add(sun, sun.target);
 
 // sky dome (goes through the same tonemapping as fog so horizon matches)
 const sky = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 16), new THREE.ShaderMaterial({
-  side: THREE.BackSide, depthWrite: false, fog: false,
-  uniforms: { sunDir: { value: sunDir }, horizon: { value: FOG }, top: { value: new THREE.Color(0x4f86cf) } },
+  side: THREE.BackSide, depthWrite: false, fog: false, transparent: true,
+  uniforms: { sunDir: { value: sunDir }, horizon: { value: FOG }, top: { value: new THREE.Color(0x4f86cf) }, alpha: { value: 1 } },
   vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position.z = gl_Position.w; }`,
-  fragmentShader: `varying vec3 vDir; uniform vec3 sunDir, horizon, top;
+  fragmentShader: `varying vec3 vDir; uniform vec3 sunDir, horizon, top; uniform float alpha;
     void main(){
       float h = max(vDir.y, 0.0);
       vec3 col = mix(horizon, top, pow(h, 0.55));
       float s = max(dot(normalize(vDir), sunDir), 0.0);
       col += vec3(1.0, 0.92, 0.75) * (pow(s, 900.0) * 6.0 + pow(s, 12.0) * 0.18);
-      gl_FragColor = vec4(col, 1.0);
+      gl_FragColor = vec4(col, alpha);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`
 }));
-sky.frustumCulled = false;
+sky.frustumCulled = false; sky.renderOrder = -10;
 scene.add(sky);
+
+// ---------------------------------------------------------------- photographic sky
+// A real sky photographed in full dynamic range (assets/sky, CC0 from Poly Haven) is both what you see behind the world and what
+// lights it: every surface picks up its colour and reflections. The painted dome above stays as a veil over it: it takes over in
+// bad weather, at the other times of day and on the way up to space (skyPhoto.k: how much of the photo shows).
+// One photo per kind of sky (SKIES); which one shows follows the time of day and the weather. A change of photo hides behind the
+// dome: it fades in, the photo is swapped, it fades out again. level: how bright that sky is shown and how strongly it lights (its average brightness).
+const SKIES = {
+  day: { file: 'kloofendal_48d_partly_cloudy_puresky', level: 0.5 },
+  golden: { file: 'kloppenheim_06_puresky', level: 0.36 },
+  dusk: { file: 'qwantani_dusk_2_puresky', level: 0.2 },
+  overcast: { file: 'overcast_soil_puresky', level: 0.36 },
+};
+const skyPhoto = { tex: null, cur: null, hor: new THREE.Color(0xc9d6e0), gain: 1, k: 0, fade: 0 };
+function loadSky(key) {
+  const S = SKIES[key]; if (S.state) return; S.state = 'loading';
+  new RGBELoader().load(`assets/sky/${S.file}_4k.hdr`, (t) => {
+    t.mapping = THREE.EquirectangularReflectionMapping;
+    // where the sun is in the photo (its brightest spot) and the colour of its horizon, which the distance haze fades to
+    const { data, width: w, height: h } = t.image, f = THREE.DataUtils.fromHalfFloat, half = data instanceof Uint16Array, px = (i) => half ? f(data[i]) : data[i];
+    let best = -1, bu = 0, bv = 0, n = 0, lumSum = 0, lumW = 0; const hor = [0, 0, 0];
+    for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) {
+      const i = (y * w + x) * 4, r = px(i), g = px(i + 1), b = px(i + 2), l = r + g + b, v = 1 - (y + 0.5) / h;
+      if (l > best) { best = l; bu = (x + 0.5) / w; bv = v; }
+      if (v > 0.5) { const cw = Math.cos((v - 0.5) * Math.PI); lumSum += Math.min(l / 3, 8) * cw; lumW += cw; }   // average sky brightness, the sun's disc left out
+      if (v > 0.505 && v < 0.535 && l < 12) { hor[0] += r; hor[1] += g; hor[2] += b; n++; }
+    }
+    const th = Math.max(0.24, (bv - 0.5) * Math.PI), ph = (bu - 0.5) * TAU;
+    S.sun = [Math.cos(ph) * Math.cos(th), Math.sin(th), Math.sin(ph) * Math.cos(th)];
+    S.hor = n ? new THREE.Color(hor[0] / n, hor[1] / n, hor[2] / n) : new THREE.Color(0xc9d6e0);
+    S.mean = lumSum / lumW; S.gain = S.level / S.mean;             // every photo is shown at the brightness we choose for it, whatever its exposure
+    S.tex = t; S.state = 'ready';
+    // the sun light comes from where the photo's sun is (an overcast photo has none to speak of)
+    SKY_OF_TIME.forEach((k, i) => { if (k === key) TIMES[i].sun = S.sun; });
+    setEnv(timeIdx, wxIdx, !skyPhoto.tex);
+  });
+}
+const SKY_OF_TIME = ['golden', 'day', 'golden', 'dusk'];       // dawn, day, golden hour, dusk
+const skyWanted = () => wxIdx > 0 ? 'overcast' : SKY_OF_TIME[timeIdx];
+// called every frame: fade to the photo the time and weather call for, loading it the first time
+function updateSkyPhoto(dt) {
+  const want = skyWanted(), S = SKIES[want];
+  loadSky(want);
+  if (skyPhoto.cur !== want && S.state === 'ready') {
+    skyPhoto.fade = Math.max(0, skyPhoto.fade - dt * 1.6);
+    if (skyPhoto.fade <= 0) { skyPhoto.cur = want; skyPhoto.tex = S.tex; skyPhoto.hor.copy(S.hor); skyPhoto.gain = S.gain; scene.background = S.tex; scene.environment = S.tex; }
+  } else if (skyPhoto.cur === want) skyPhoto.fade = Math.min(1, skyPhoto.fade + dt * 1.6);
+}
+setTimeout(() => Object.keys(SKIES).forEach(loadSky), 8000);   // fetch the others quietly once the game is running
 
 // ---------------------------------------------------------------- terrain
 // The show-jumping arena is an oval kept perfectly flat: centre (-30, 0), radii 30 (x) and 45 (z).
@@ -449,27 +525,71 @@ groundMat.onBeforeCompile = (sh) => {
     diffuseColor.rgb *= mix(gcol, vTint.rgb * (0.5 + 1.5 * dot(gcol, vec3(0.3, 0.5, 0.2))), vTint.a);`).replace('void main() {', 'varying vec4 vTint;\nvoid main() {');
   sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute vec4 tint; varying vec4 vTint;\nvoid main() {\n  vTint = tint;');
 };
-// what the ground is made of at (x, z, height h): rgb and how far it replaces the grass (0 = the home country's turf).
-// Sand on the beaches, paler then darker sand under the water, and on the island dry earth, red patches, a bare yard and a rocky hill
+// ---- scanned ground materials (assets/ground, CC0 from ambientCG and Poly Haven): turf, beach sand, and the island's dry gravelly
+// earth and red soil. Each vertex says how much of each lies there (attribute 'mix4') and a colour to multiply in ('tint': paler
+// then darker under water, a bare pale yard, darker rock on the hill); the shader blends colour, bumps and roughness, and breaks up
+// the repeat with a second, much larger sample. The plain generated material above is what shows until the pictures have loaded.
+const GROUND_SETS = [['grass', 3.4, 'rough'], ['sand_01', 2.6, 'arm'], ['gravelly_sand', 3.8, 'arm'], ['red_laterite_soil_stones', 4.2, 'arm']];   // file name, metres per repeat, which file holds roughness
+const groundPBR = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
+{
+  const mgr = new THREE.LoadingManager(() => { ground.geometry = ground.userData.pbrGeo; ground.material = groundPBR; }), tl = new THREE.TextureLoader(mgr), maxA = renderer.capabilities.getMaxAnisotropy();
+  const tex = (file, srgb) => { const t = tl.load(`assets/ground/${file}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(8, maxA); if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+  const U = { gD: { value: GROUND_SETS.map(([n]) => tex(n + '_diffuse', true)) }, gN: { value: GROUND_SETS.map(([n]) => tex(n + '_nor_gl')) }, gR: { value: GROUND_SETS.map(([n, , r]) => tex(n + '_' + r)) } };
+  groundPBR.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute vec4 tint, mix4; varying vec4 vTint, vMix; varying vec2 vGp;\nvoid main() {\n  vTint = tint; vMix = mix4; vGp = position.xz;');
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `
+      uniform sampler2D gD[4], gN[4], gR[4]; varying vec4 vTint, vMix; varying vec2 vGp;
+      vec3 gCol = vec3(0.0), gNor = vec3(0.0); float gRough = 0.0;
+      void groundLayer(sampler2D d, sampler2D n, sampler2D r, float scale, float rg, float w) {
+        if (w < 0.004) return;
+        vec2 uv = vec2(vGp.x, -vGp.y) / scale;
+        vec3 c = texture2D(d, uv).rgb, far = texture2D(d, uv * 0.137 + 0.37).rgb;
+        // close up: the fine picture, lit and shaded by a much larger copy of itself; far away: mostly the large copy, so no grid of repeats shows
+        float near = 1.0 - smoothstep(25.0, 110.0, vViewPosition.z);
+        c = mix(far, c * (0.45 + 0.55 * dot(far, vec3(0.3, 0.5, 0.2)) / max(0.08, dot(texture2D(d, uv * 0.137 + 0.37, 6.0).rgb, vec3(0.3, 0.5, 0.2)))), near);
+        vec4 rr = texture2D(r, uv);
+        gCol += w * c * mix(1.0, rr.r, rg * 0.6 * near);
+        gNor += w * (texture2D(n, uv).xyz * 2.0 - 1.0) * vec3(near, near, 1.0);
+        gRough += w * mix(rr.r, rr.g, rg);
+      }
+      void main() {`)
+      .replace('#include <map_fragment>', `
+      groundLayer(gD[0], gN[0], gR[0], ${GROUND_SETS[0][1].toFixed(2)}, 0.0, vMix.x);
+      groundLayer(gD[1], gN[1], gR[1], ${GROUND_SETS[1][1].toFixed(2)}, 1.0, vMix.y);
+      groundLayer(gD[2], gN[2], gR[2], ${GROUND_SETS[2][1].toFixed(2)}, 1.0, vMix.z);
+      groundLayer(gD[3], gN[3], gR[3], ${GROUND_SETS[3][1].toFixed(2)}, 1.0, vMix.w);
+      float gW = max(0.001, vMix.x + vMix.y + vMix.z + vMix.w);
+      diffuseColor.rgb *= gCol / gW * vTint.rgb;`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(roughness * max(0.78, gRough / gW), 0.05, 1.0);')
+      .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + (viewMatrix * vec4(gNor.x, 0.0, -gNor.y, 0.0)).xyz / gW * 0.9);');
+  };
+}
+// what the ground is made of at (x, z, height h). tint (o): rgb to multiply in (a unused by the scanned ground; for the plain
+// one, rgb is the colour itself and a how far it replaces the turf). mix (o): turf, beach sand, dry earth, red soil
 const groundTint = (() => {
-  const c = new THREE.Color(), sand = new THREE.Color(0xd9c796), wetSand = new THREE.Color(0xbfe0c0), deep = new THREE.Color(0x244a52),
-    dry = new THREE.Color(0xb59a52), red = new THREE.Color(0xa8623a), yard = new THREE.Color(0xc9ad7c), rock = new THREE.Color(0x8d6f5a);
-  return (x, z, h, out, o) => {
-    let a = 0; c.setRGB(1, 1, 1);
+  const c = new THREE.Color(), m = new THREE.Color(), sand = new THREE.Color(0xd9c796), wetSand = new THREE.Color(0xbfe0c0), deep = new THREE.Color(0x244a52),
+    dry = new THREE.Color(0xb59a52), red = new THREE.Color(0xa8623a), yard = new THREE.Color(0xc9ad7c), rock = new THREE.Color(0x8d6f5a),
+    mWet = new THREE.Color(0.8, 0.98, 0.9), mDeep = new THREE.Color(0.22, 0.42, 0.48), mYard = new THREE.Color(1.18, 1.12, 1.02), mRock = new THREE.Color(0.7, 0.62, 0.6), mDry = new THREE.Color(1.05, 0.98, 0.8);
+  return (x, z, h, out, mix, o) => {
+    let a = 0, wG = 1, wS = 0, wD = 0, wR = 0; c.setRGB(1, 1, 1); m.setRGB(1, 1, 1);
     const dI = coastD(ISLE, x, z);
     if (dI > -SHORE_OUT) {
       const I = ISLE, lx = x - I.x, lz = z - I.z;
-      c.copy(dry).lerp(red, sstep(0.15, 0.6, noise3(x * 0.045, 1.3, z * 0.05) + 0.3 * noise3(x * 0.19, 2.1, z * 0.17)) * 0.8);
-      c.lerp(yard, 1 - sstep(I.farm.r - 6, I.farm.r + 6, Math.hypot(lx - I.farm.x, lz - I.farm.z)));
-      c.lerp(rock, sstep(4.5, 9, h) * 0.9);
+      const kr = sstep(0.15, 0.6, noise3(x * 0.045, 1.3, z * 0.05) + 0.3 * noise3(x * 0.19, 2.1, z * 0.17)) * 0.8, ky = 1 - sstep(I.farm.r - 6, I.farm.r + 6, Math.hypot(lx - I.farm.x, lz - I.farm.z)), kk = sstep(4.5, 9, h) * 0.9;
+      c.copy(dry).lerp(red, kr).lerp(yard, ky).lerp(rock, kk);
       a = 0.86;
+      wG = 0; wR = kr * (1 - ky) + kk * 0.6; wD = 1 - wR; m.copy(mDry).lerp(mYard, ky).lerp(mRock, kk);
     }
     const b = 1 - sstep(SEA.level + 0.7, SEA.level + 2.2, h);                 // beach
-    if (b > 0) { c.lerp(sand, b); a = Math.max(a, b); }
-    if (h < SEA.level + 0.1) c.lerp(wetSand, sstep(0.1, -0.9, h - SEA.level)).lerp(deep, sstep(-0.8, -6, h - SEA.level));
+    if (b > 0) { c.lerp(sand, b); a = Math.max(a, b); wG *= 1 - b; wD *= 1 - b; wR *= 1 - b; wS = b; m.lerp(_one, b); }
+    if (h < SEA.level + 0.1) { const k1 = sstep(0.1, -0.9, h - SEA.level), k2 = sstep(-0.8, -6, h - SEA.level); c.lerp(wetSand, k1).lerp(deep, k2); m.lerp(mWet, k1).lerp(mDeep, k2); }
     out[o] = c.r; out[o + 1] = c.g; out[o + 2] = c.b; out[o + 3] = a;
+    mix[o] = wG; mix[o + 1] = wS; mix[o + 2] = wD; mix[o + 3] = wR;
+    out.m[o] = m.r; out.m[o + 1] = m.g; out.m[o + 2] = m.b; out.m[o + 3] = 1;
   };
 })();
+const _one = new THREE.Color(1, 1, 1);
 const ground = (() => {
   // perf: the same 2.5 m grid as before over the middle 840 m (every place you can ride is within ~210 m of the centre), then
   // 10 m cells out to the edge, where the ground is 200 m+ away and mostly fog: 340k triangles instead of 819k, same look
@@ -481,31 +601,36 @@ const ground = (() => {
   for (let x = FINE; x <= H; x += COARSE) c.push(x);
   for (let x = FINE_E; x <= H + 200; x += COARSE) cx.push(x);
   const nx = cx.length - 1, n = c.length - 1, g = new THREE.PlaneGeometry(1, 1, nx, n);
-  const pa = g.attributes.position, uv = g.attributes.uv, tint = new Float32Array(pa.count * 4);
+  const pa = g.attributes.position, uv = g.attributes.uv, tint = new Float32Array(pa.count * 4), mix4 = new Float32Array(pa.count * 4);
+  tint.m = new Float32Array(pa.count * 4);                       // the scanned ground's multiplier
   for (let iy = 0, i = 0; iy <= n; iy++) for (let ix = 0; ix <= nx; ix++, i++) {
     const x = cx[ix], z = c[iy], h = baseH(x, z);
     pa.setXYZ(i, x, h, z); uv.setXY(i, (x + H) / GROUND_SIZE, 1 - (z + H) / GROUND_SIZE);
-    groundTint(x, z, h, tint, i * 4);
+    groundTint(x, z, h, tint, mix4, i * 4);
   }
-  g.setAttribute('tint', new THREE.BufferAttribute(tint, 4));
   g.computeVertexNormals();
-  return new THREE.Mesh(g, groundMat);
+  // two copies that share everything but the 'tint' attribute: the plain ground reads colours, the scanned ground multipliers
+  const gp = g.clone(); g.setAttribute('tint', new THREE.BufferAttribute(tint, 4));
+  gp.setAttribute('tint', new THREE.BufferAttribute(tint.m, 4)); gp.setAttribute('mix4', new THREE.BufferAttribute(mix4, 4));
+  const mesh = new THREE.Mesh(g, groundMat); mesh.userData.pbrGeo = gp;
+  return mesh;
 })();
 ground.receiveShadow = true;
 scene.add(ground);
 // the sea: one big sheet, a little see-through so the sand shows in the shallows, with ripples that drift
 const sea = (() => {
-  const S = 256, cv = document.createElement('canvas'); cv.width = cv.height = S;
-  const g = cv.getContext('2d'), im = g.createImageData(S, S);
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const u = x / S * TAU, v = y / S * TAU;
-    const w = 0.5 + 0.2 * Math.sin(u * 3 + Math.sin(v * 2) * 1.3) + 0.16 * Math.sin(v * 5 + Math.sin(u * 3) * 1.1) + 0.1 * Math.sin((u + v) * 9) + 0.06 * Math.sin((u * 2 - v) * 13);
-    const k = (y * S + x) * 4; im.data[k] = im.data[k + 1] = im.data[k + 2] = clamp(w, 0, 1) * 255; im.data[k + 3] = 255;
-  }
-  g.putImageData(im, 0, 0);
-  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(500, 500);
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(7000, 7000).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: 0x1d7896, roughness: 0.22, metalness: 0.15, bumpMap: t, bumpScale: 1.2, transparent: true, opacity: 0.76, depthWrite: false }));
+  // two layers of a photographed ripple pattern (three.js's water normals, MIT) drift across each other; the water mirrors the sky,
+  // and is clearer looked straight down into than along its surface
+  const t = new THREE.TextureLoader().load('assets/water/waternormals.jpg'); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(230, 230); t.anisotropy = 8;
+  const mat = new THREE.MeshStandardMaterial({ color: 0x176e8c, roughness: 0.09, metalness: 0, normalMap: t, normalScale: new THREE.Vector2(0.55, 0.55), transparent: true, opacity: 0.8, depthWrite: false });
+  const U = mat.userData.u = { uT: { value: 0 } };
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uT = U.uT;
+    sh.fragmentShader = 'uniform float uT;\n' + sh.fragmentShader
+      .replace('texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;', '( texture2D( normalMap, vNormalMapUv + uT * vec2( 0.011, 0.007 ) ).xyz + texture2D( normalMap, vNormalMapUv * 0.31 - uT * vec2( 0.004, 0.008 ) ).xyz ) - 1.0;')
+      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n  gl_FragColor.a = mix( 0.6, 0.97, pow( 1.0 - abs( dot( normalize( vViewPosition ), normal ) ), 2.5 ) );');
+  };
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(7000, 7000).rotateX(-Math.PI / 2), mat);
   m.position.set(200, SEA.level, 0); m.renderOrder = -1;
   scene.add(m);
   return m;
@@ -607,7 +732,35 @@ const nearFeature = (x, z, m) => nearCourse(x, z, m) || XC_PLAN.some(p => Math.h
 // shadow pass draws a handful), 'far' holds the rest that aren't behind the camera. Same look, about half the triangles in the view and
 // almost none in the shadow pass. (Trees past the fog's far end still show as a flat tree line on the horizon, so distance alone can't cull them.)
 const scatterSets = [];
-function scatterLOD(src) {
+// scanned plants and rocks (assets/trees, assets/plants): loading the cut-down models and making their materials from the pictures beside them
+const scan = (() => {
+  const tl = new THREE.TextureLoader();
+  const tex = (f, srgb) => { const t = tl.load(f); t.flipY = false; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+  // the pieces of a model, by material name (leaves, trunk, twigs, body...)
+  const load = (f) => new Promise((res, rej) => new GLTFLoader().load(f, (g) => {
+    const parts = {}; g.scene.updateMatrixWorld(true);
+    g.scene.traverse((o) => { if (o.isMesh) parts[o.material.name || o.name] = o.geometry.clone().applyMatrix4(o.matrixWorld); });
+    res(parts);
+  }, undefined, rej));
+  // leaf cards carry the normals of a rounded crown: keep them on both faces, or the back of every card would be lit from the wrong side
+  const round = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  normal = normalize(vNormal);'); };
+  const leaves = (png, cut = 0.32) => {
+    const map = tex(png, true);
+    const near = new THREE.MeshStandardMaterial({ map, alphaTest: cut, side: THREE.DoubleSide, roughness: 0.78, metalness: 0 }); near.onBeforeCompile = round;
+    const far = near.clone(); far.alphaTest = 0.1; far.onBeforeCompile = round;                    // far away the shrunken picture is fainter: keep more of it
+    return { map, near, far, depth: new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: cut, side: THREE.DoubleSide }) };
+  };
+  const bark = (pre) => new THREE.MeshStandardMaterial({ map: tex(pre + '_diff.jpg', true), normalMap: tex(pre + '_nor_gl.jpg'), roughnessMap: tex(pre + '_arm.jpg'), aoMap: tex(pre + '_arm.jpg'), roughness: 1, metalness: 0 });
+  const twig = new THREE.MeshStandardMaterial({ color: 0x5b4a3a, roughness: 0.95, side: THREE.DoubleSide });
+  // a scanned building material (assets/build, prepared by tools/build_mats.py): colour, relief and roughness, repeated `rep` times per unit of the mesh's own texture coordinates
+  const pbr = (pre, rep = 1) => {
+    const t = (f, srgb) => { const x = tl.load(pre + f); x.wrapS = x.wrapT = THREE.RepeatWrapping; x.repeat.set(...(Array.isArray(rep) ? rep : [rep, rep])); x.anisotropy = 8; if (srgb) x.colorSpace = THREE.SRGBColorSpace; return x; };
+    const arm = t('_arm.jpg');
+    return { map: t('_diff.jpg', true), normalMap: t('_nor.jpg'), roughnessMap: arm, aoMap: arm, roughness: 1 };
+  };
+  return { tex, load, leaves, bark, rock: bark, twig, pbr };
+})();
+function scatterLOD(src, lo = null, loDist = 70) {              // lo: { geometry, material } drawn instead past loDist metres (null geometry: nothing)
   const N = src.count, geo = src.geometry; if (!geo.boundingSphere) geo.computeBoundingSphere();
   const m = new THREE.Matrix4(), c = new V3(), sc = new V3(), q = new THREE.Quaternion(), pos = new Float32Array(N * 4);
   for (let i = 0; i < N; i++) {
@@ -615,8 +768,14 @@ function scatterLOD(src) {
     pos.set([c.x, c.y, c.z, geo.boundingSphere.radius * Math.max(sc.x, sc.y, sc.z)], i * 4);
   }
   const mk = (cast) => { const im = new THREE.InstancedMesh(geo, src.material, N); im.castShadow = cast; im.receiveShadow = true; im.count = 0; if (src.instanceColor) im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3); scene.add(im); return im; };
-  scatterSets.push({ src, pos, near: mk(true), far: mk(false) });
+  const set = { src, pos, near: mk(true), far: mk(false), dist: null, loDist };
+  if (lo?.geometry) { const im = set.dist = new THREE.InstancedMesh(lo.geometry, lo.material, N); im.receiveShadow = true; im.count = 0; if (src.instanceColor) im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3); scene.add(im); }
+  else if (lo) set.dist = false;
+  if (src.customDepthMaterial) set.near.customDepthMaterial = src.customDepthMaterial;
+  scatterSets.push(set); _sl.x = 1e9;
+  return set;
 }
+function removeScatter(set) { for (const im of [set.near, set.far, set.dist]) if (im) { scene.remove(im); im.dispose(); } scatterSets.splice(scatterSets.indexOf(set), 1); }
 const _sl = { x: 1e9, z: 0, fx: 0, fz: 0, sx: 0, sy: 0, sz: 0 };
 function updateScatterLOD(cam) {
   const F = camFocus(), fx = -cam.matrixWorld.elements[8], fz = -cam.matrixWorld.elements[10], fl = Math.hypot(fx, fz) || 1;
@@ -627,8 +786,8 @@ function updateScatterLOD(cam) {
   Object.assign(_sl, { x: F.x, z: F.z, cx: cam.position.x, cz: cam.position.z, fx: fx / fl, fz: fz / fl, sx: sunDir.x, sy: sunDir.y, sz: sunDir.z });
   const S = sc.right * Math.SQRT2 + 4, ux = _sl.fx, uz = _sl.fz, ty = F.rootY;
   for (const set of scatterSets) {
-    const { src, pos, near, far } = set, sm = src.instanceMatrix.array, sCol = src.instanceColor?.array;
-    let nn = 0, nf = 0;
+    const { src, pos, near, far, dist } = set, sm = src.instanceMatrix.array, sCol = src.instanceColor?.array;
+    let nn = 0, nf = 0, nd = 0;
     for (let i = 0; i < src.count; i++) {
       const x = pos[i * 4], y = pos[i * 4 + 1], z = pos[i * 4 + 2], r = pos[i * 4 + 3];
       // inside the shadow camera's box? (it sits 40 m up the sun direction from you, 1..80 m deep, ±sc.right across), with a 4 m margin for movement
@@ -639,14 +798,14 @@ function updateScatterLOD(cam) {
       else {
         const cx = x - cam.position.x, cz = z - cam.position.z, d = Math.hypot(cx, cz);
         // not more than ~105 degrees off the view direction (re-done every 10 degrees of turn: nothing pops)
-        if (d < r + 12 || (cx * ux + cz * uz) > -0.25 * d) dst = far;
+        if (d < r + 12 || (cx * ux + cz * uz) > -0.25 * d) dst = dist !== null && d > set.loDist ? dist : far;
       }
       if (!dst) continue;
-      const k = dst === near ? nn++ : nf++;
+      const k = dst === near ? nn++ : dst === far ? nf++ : nd++;
       dst.instanceMatrix.array.set(sm.subarray(i * 16, i * 16 + 16), k * 16);
       if (sCol) dst.instanceColor.array.set(sCol.subarray(i * 3, i * 3 + 3), k * 3);
     }
-    for (const [im, n] of [[near, nn], [far, nf]]) { im.count = n; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; im.boundingSphere = null; }
+    for (const [im, n] of [[near, nn], [far, nf], [dist, nd]]) { if (!im) continue; im.count = n; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; im.boundingSphere = null; }
   }
 }
 (() => {
@@ -674,7 +833,33 @@ function updateScatterLOD(cam) {
     m.compose(p, q, s); trunks.setMatrixAt(i, m); crowns.setMatrixAt(i, m);
     c.setHSL(rnd(0.2, 0.3), rnd(0.35, 0.55), rnd(0.18, 0.28)); crowns.setColorAt(i, c);
   }
-  scatterLOD(trunks); scatterLOD(crowns);
+  const blobSets = [scatterLOD(trunks), scatterLOD(crowns)];
+
+  // ---- scanned trees (assets/trees: Poly Haven scans, CC0, cut down to game size by tools/build_tree.py): a jacaranda and, two
+  // trees in five, a smaller broadleaf. Close up: the detailed model (36k to 38k triangles); past 70 m: a light one. The blob trees
+  // above stand in until the files have arrived.
+  const kinds = [{ name: 'jacaranda', K: 0.42, leafNor: true }, { name: 'broadleaf', K: 1.45 }];    // K: the scans are 19.5 m and 4.5 m tall; ours are 5 to 13 m
+  const kindOf = (i) => hash3(new V3(i * 0.73, 5.5, i * 1.31)) < 0.4 ? 1 : 0;
+  Promise.all(kinds.map(k => Promise.all([scan.load(`assets/trees/${k.name}_hi.glb`), scan.load(`assets/trees/${k.name}_lo.glb`)]))).then((all) => {
+    all.forEach(([hi, lo], ki) => {
+      const K = kinds[ki].K, L = scan.leaves(`assets/trees/${kinds[ki].name}_leaves.png`), bark = scan.bark(`assets/trees/${kinds[ki].name}_trunk`), idx = [];
+      for (let i = 0; i < N; i++) if (kindOf(i) === ki) idx.push(i);
+      const mk = (geo, mat, tint) => {
+        const im = new THREE.InstancedMesh(geo, mat, idx.length), k = new THREE.Matrix4().makeScale(K, K, K);
+        idx.forEach((i, j) => {
+          trunks.getMatrixAt(i, m); im.setMatrixAt(j, m.multiply(k));
+          // each tree its own shade of green, from fresh to a little yellowed
+          if (tint) { const h = hash3(new V3(i * 1.7, 3.1, i * 0.37)); c.setRGB(0.6 + 0.3 * h, 0.72 + 0.2 * hash3(new V3(i, 9.2, 4.4)), 0.45 + 0.25 * h); im.setColorAt(j, c); }
+        });
+        return im;
+      };
+      const leaves = mk(hi.leaves, L.near, true); leaves.customDepthMaterial = L.depth;
+      scatterLOD(leaves, { geometry: lo.leaves, material: L.far });
+      scatterLOD(mk(hi.trunk, bark), { geometry: lo.trunk, material: bark });
+      if (hi.twigs) scatterLOD(mk(hi.twigs, scan.twig), {}, 45);
+    });
+    blobSets.forEach(removeScatter);
+  }).catch((e) => console.warn('scanned trees not loaded, keeping the simple ones', e));
 
   const rockGeo = new THREE.DodecahedronGeometry(1, 2);
   const pa = rockGeo.attributes.position;
@@ -690,7 +875,13 @@ function updateScatterLOD(cam) {
     m.compose(p, q, s); rocks.setMatrixAt(i, m);
     c.setHSL(0.08, 0.05, rnd(0.33, 0.5)); rocks.setColorAt(i, c);
   }
-  scatterLOD(rocks);
+  const rockSet = scatterLOD(rocks);
+  // scanned boulders (a Poly Haven scan, CC0) take the rocks' places once the file has arrived
+  scan.load('assets/plants/boulder_hi.glb').then((b) => {
+    const im = new THREE.InstancedMesh(b.body, scan.rock('assets/plants/boulder'), R), k = new THREE.Matrix4().makeScale(0.62, 0.62, 0.62);
+    for (let i = 0; i < R; i++) { rocks.getMatrixAt(i, m); im.setMatrixAt(i, m.multiply(k)); rocks.getColorAt(i, c); const g = 1.5 + c.r; im.setColorAt(i, c.setRGB(0.5 * g, 0.53 * g, 0.58 * g)); }
+    scatterLOD(im); removeScatter(rockSet);
+  }).catch((e) => console.warn('scanned boulders not loaded, keeping the simple ones', e));
 })();
 
 // perf: merge a group's direct child meshes that share a material (and shadow flags) into one mesh each: one draw call instead of
@@ -727,13 +918,7 @@ const looseRails = [];
   const railMats = SCHEMES.map(([a, b]) => new THREE.MeshStandardMaterial({ map: stripes(a, b, 8), roughness: 0.55 }));
   const postMats = SCHEMES.map(([a, b]) => new THREE.MeshStandardMaterial({ map: stripes(a, b, 10), roughness: 0.6 }));
   const white = new THREE.MeshStandardMaterial({ color: 0xf2efe8, roughness: 0.6 });
-  const brick = new THREE.MeshStandardMaterial({ roughness: 0.9, map: canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#d9d2c4'; g.fillRect(0, 0, w, h);
-    for (let r = 0; r < 8; r++) for (let c = -1; c < 5; c++) {
-      g.fillStyle = `hsl(${8 + Math.random() * 10},${45 + Math.random() * 15}%,${36 + Math.random() * 10}%)`;
-      g.fillRect(c * 64 + (r % 2) * 32 + 3, r * 32 + 3, 58, 26);
-    }
-  }, [3, 1]) });
+  const brick = new THREE.MeshStandardMaterial(scan.pbr('assets/build/brick', [2.6, 0.7]));      // a scanned brick wall (Poly Haven, CC0)
   const bark = new THREE.MeshStandardMaterial({ roughness: 0.95, map: canvasTex(128, 256, (g, w, h) => {
     g.fillStyle = '#5a4532'; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 400; i++) { g.fillStyle = `rgba(${30 + Math.random() * 40},${22 + Math.random() * 25},${14 + Math.random() * 15},0.6)`; g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 3, 6 + Math.random() * 30); }
@@ -953,28 +1138,6 @@ const PLACES = {};           // named spots in the yard, in world coordinates, f
       g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
     }
   });
-  const plankTex = (cols, line, n = 8) => canvasTex(256, 256, (g, w, h) => {
-    for (let i = 0; i < n; i++) {
-      g.fillStyle = cols[i % cols.length]; g.fillRect(i * w / n, 0, w / n, h);
-      for (let k = 0; k < 40; k++) { g.fillStyle = 'rgba(0,0,0,0.06)'; g.fillRect(i * w / n + Math.random() * w / n, Math.random() * h, 1, rnd(10, 60)); }
-      g.fillStyle = line; g.fillRect(i * w / n, 0, 2, h);
-    }
-  });
-  // whitewashed rubble stone: faint stones under a lime render
-  const renderTex = canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#f4ead4'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 70; i++) { g.fillStyle = pick(['rgba(160,150,130,0.10)', 'rgba(120,110,95,0.08)', 'rgba(255,255,255,0.25)']); g.beginPath(); g.ellipse(Math.random() * w, Math.random() * h, rnd(10, 26), rnd(6, 14), 0, 0, TAU); g.fill(); }
-    for (let i = 0; i < 2500; i++) { g.fillStyle = pick(['#ddd6c5', '#f3eee2', '#d4ccb9']); g.fillRect(Math.random() * w, Math.random() * h, 1.5, 1.5); }
-  });
-  const slateTex = canvasTex(128, 128, (g, w, h) => {
-    g.fillStyle = '#3f454d'; g.fillRect(0, 0, w, h);
-    for (let r = 0; r < 8; r++) for (let c = -1; c < 7; c++) {
-      const x = c * 21 + (r % 2) * 10, y = r * 16;
-      g.fillStyle = pick(['#4b525b', '#454b53', '#525a63', '#3d434a']); g.fillRect(x + 1, y + 1, 19, 14);
-      g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x, y + 14, 21, 2);
-    }
-  });
-  const steelTex = (a, b) => canvasTex(64, 64, (g, w, h) => { g.fillStyle = a; g.fillRect(0, 0, w, h); g.fillStyle = b; for (let i = 0; i < 4; i++) g.fillRect(i * 16, 0, 6, h); });
   // open-boarded cladding (bardage ajouré): boards with see-through gaps
   const slatTex = canvasTex(128, 32, (g, w, h) => {
     g.clearRect(0, 0, w, h);
@@ -985,16 +1148,18 @@ const PLACES = {};           // named spots in the yard, in world coordinates, f
     for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) { g.fillStyle = pick(['#b65a3b', '#a85134', '#bf6545', '#a3563a']); g.fillRect(c * 32 + 1.5, r * 32 + 1.5, 29, 29); }
   });
   const M = (o) => new THREE.MeshStandardMaterial({ roughness: 0.85, ...o });
+  const S = (name, rep, o = {}) => M({ ...scan.pbr('assets/build/' + name, rep), ...o });
   const mats = {
-    wood: M({ map: plankTex(['#8a6240', '#82593a', '#916a46', '#7d5536'], '#4a3220') }),
-    woodDark: M({ map: plankTex(['#5a3e28', '#523823', '#60432b'], '#2e1f13') }),
-    kick: M({ map: plankTex(['#9b7650', '#a37e57', '#94704a'], '#5c4229') }),
-    clad: M({ map: plankTex(['#6b4a31', '#634329', '#71503a', '#5e4029'], '#2d1e12', 6) }),
+    // scanned materials (Poly Haven, CC0; assets/build): one set of weathered planks in four shades, plaster, rubble stone, concrete
+    wood: S('planks', 0.83),
+    woodDark: S('planks', 0.83, { color: new THREE.Color(0.62, 0.6, 0.6) }),
+    kick: S('planks', 0.83, { color: new THREE.Color(1.12, 1.18, 1.22) }),
+    clad: S('planks', 0.83, { color: new THREE.Color(0.8, 0.77, 0.78) }),
     slats: M({ map: slatTex, alphaTest: 0.5 }),
     white: M({ color: 0xf2efe6 }),
-    render: M({ map: renderTex }),
-    stone: M({ map: noiseTex('#8f877b', ['#7d766b', '#a0978a', '#6f685f', '#b0a798'], 5000, 3) }),
-    concrete: M({ map: noiseTex('#9d9a92', ['#8f8c84', '#aaa79f', '#86837c'], 4000, 2) }),
+    render: S('plaster', 0.75),
+    stone: S('stone', 0.75),
+    concrete: S('concrete', 0.75),
     gravel: M({ map: noiseTex('#a89c86', ['#968a74', '#b9ad96', '#8b806b', '#c2b8a3'], 6000, 3) }),
     sand: M({ map: noiseTex('#b59c74', ['#a68d66', '#c2aa82', '#9c845e'], 6000, 2), roughness: 1 }),
     dirt: M({ map: noiseTex('#8a7356', ['#7a6449', '#9a8263', '#6e5a41', '#a38d6c'], 5000, 3), roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
@@ -1009,7 +1174,8 @@ const PLACES = {};           // named spots in the yard, in world coordinates, f
     water: M({ color: 0x3e6a76, roughness: 0.1, metalness: 0.3 }),
     paint: M({ vertexColors: true, roughness: 0.75 }),          // every small plain-coloured thing, in one draw call
   };
-  const roofMaps = { slate: slateTex, green: steelTex('#456b4c', '#3a5d41'), grey: steelTex('#5d6560', '#4c534f') };
+  // roofs: scanned slates, and corrugated iron painted green or left grey
+  const roofMaps = { slate: scan.pbr('assets/build/slates', 0.33), green: { ...scan.pbr('assets/build/iron', 0.37), color: 0x75b580, metalness: 0.25 }, grey: { ...scan.pbr('assets/build/iron', 0.37), color: 0x9eaba3, metalness: 0.25 } };
   // all the writing (signs, letters, name plates, posters) lives in three shared canvas atlases
   const atlas = (W, H) => {
     const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), cells = {};
@@ -1180,7 +1346,7 @@ const PLACES = {};           // named spots in the yard, in world coordinates, f
   };
   // every roof is its own mesh with its own material, so it can fade when you go inside
   const roofMesh = (map, parts, region, rough = 0.6) => {
-    const m = new THREE.Mesh(mergeGeometries(parts), M({ map, roughness: rough, transparent: true }));
+    const m = new THREE.Mesh(mergeGeometries(parts), M({ roughness: rough, ...(map.isTexture ? { map } : map), transparent: true }));
     m.castShadow = true; m.receiveShadow = true; root.add(m); roofs.push({ mesh: m, region }); return m;
   };
   const pitched = (map, x0, x1, z0, z1, eave, ridge, { ox = 0.4, oS = 0.5, oN = 0.5, gable = null, gt = 0.2, yb = 0 } = {}) => {
@@ -2104,9 +2270,379 @@ const BLAZES = {
 
 function mkMat(o) { return new THREE.MeshPhysicalMaterial(o); }
 
+// ---------------------------------------------------------------- sculpted horse
+// A sculpted horse body (assets/horse/horse.glb: "FREE Horse 3D model" by DinoReplicas, CC BY 4.0, fitted and weighted by
+// tools/build_horse.py) is worn as a skin over the same skeleton that the tube-built animals use: every bone is one of the rig's
+// groups, so every gait, jump and idle movement drives it unchanged. The skin is bound in SCULPT_POSE (a horse standing square,
+// head carried naturally); a breed's own proportions move the bones, and the skin follows.
+const SCULPT_BONES = ['body', 'neck', 'head', 'ear0', 'ear1', ...['LF', 'RF', 'LH', 'RH'].flatMap(l => ['root', 'joint', 'knee', 'fet', 'hoof'].map(j => l + '_' + j)), 'tail0', 'tail1', 'tail2'];
+const sculptBonesOf = (R) => [R.body, R.neck, R.head, R.ears[0], R.ears[1], ...R.legs.flatMap(L => [L.root, L.joint, L.knee, L.fet, L.hoof]), R.tailSegs[0], R.tailSegs[1], R.tailSegs[2]];
+const SCULPT_POSE = { neck: 0.105, head: 0.82, front: [0, -0.04, 0.199, -0.725, 0.6], hind: [0, 0.555, -0.258, -0.868, 0.6] };
+// a rig standing in the bind pose: each bone's matrix in the horse's own space
+function sculptBindPose(R) {
+  R.neck.rotation.set(SCULPT_POSE.neck, 0, 0); R.head.rotation.set(SCULPT_POSE.head, 0, 0);
+  for (const L of R.legs) { const a = L.front ? SCULPT_POSE.front : SCULPT_POSE.hind; [L.root, L.joint, L.knee, L.fet, L.hoof].forEach((g, i) => g.rotation.set(a[i], 0, 0)); }
+  R.tailSegs.forEach((g, i) => g.rotation.set(TAIL_REST[i], 0, 0));
+  R.root.position.set(0, 0, 0); R.root.rotation.set(0, 0, 0); R.root.updateMatrixWorld(true);
+  const inv = R.root.matrixWorld.clone().invert();
+  return sculptBonesOf(R).map(b => inv.clone().multiply(b.matrixWorld));
+}
+const SCULPT = { geo: null, bindInv: null, head: null, earDir: null, crest: null, HEAD_K: 1.15, TACK_K: 0.76, BROW: 0.08, CHEEK: 0.6 };
+// the file is fetched before any horse is built (the game starts a moment later); if it cannot be had, every animal is tube-built
+await new Promise((done) => new GLTFLoader().load('assets/horse/horse.glb', (g) => {
+  const found = []; let names = null;
+  g.scene.traverse((o) => { if (o.isSkinnedMesh) { found.push(o.geometry); names = o.skeleton.bones.map(b => b.name); } });
+  found.sort((a, b) => b.attributes.position.count - a.attributes.position.count);       // the body is the largest piece, then the four hooves, then the eyes
+  // the file's bones are only labels: point every vertex at the rig's bones instead, by name
+  const map = names.map(n => SCULPT_BONES.indexOf(n));
+  for (const geo of found) { const si = geo.attributes.skinIndex; for (let i = 0; i < si.array.length; i++) si.array[i] = Math.max(0, map[si.array[i]]); geo.deleteAttribute('uv'); }
+  SCULPT.geo = { coat: found[0], hoof: found[1], eye: found[2] };
+  done();
+}, undefined, (e) => { console.warn('sculpted horse not loaded, keeping the simple one', e); done(); }));
+
+// ---- the scanned rider: a child avatar (Microsoft Rocketbox, prepared by tools/build_rider.py) worn over the game's own
+// figure. The figure's parts are still posed as before (poseRiding, poseStanding) but no longer drawn: each frame sixteen
+// bones are laid along them and the avatar's skin follows. Clothes are coloured here (jacket, breeches, boots, gloves) over
+// the avatar's folds and seams. If the files cannot be had, the simple figure is drawn as before.
+const RIDER_BONES = ['pelvis', 'torso', 'neck', 'head', 'uaL', 'faL', 'handL', 'thL', 'shL', 'footL', 'uaR', 'faR', 'handR', 'thR', 'shR', 'footR'];
+const RIDER = { geo: null, J: null, tex: null, inv: null, frames: null, head: null, K: 1.2, HEAD_K: 1.1, WRIST: 0.045 };
+await (async () => {
+  try {
+    const g = await new GLTFLoader().loadAsync('assets/rider/rider.glb');
+    g.scene.updateMatrixWorld(true);
+    const geo = {}, J = {}; let names = null;
+    g.scene.traverse((o) => {
+      if (!o.isSkinnedMesh) return;
+      names = o.skeleton.bones.map(b => b.name);
+      for (const b of o.skeleton.bones) J[b.name] = new V3().setFromMatrixPosition(b.matrixWorld);
+      geo[o.material.name] = o.geometry.clone().applyMatrix4(o.matrixWorld);
+    });
+    if (!geo.cloth || !geo.head || !geo.leather || RIDER_BONES.some(n => !J[n])) throw new Error('rider.glb: pieces or bones missing');
+    const map = names.map(n => RIDER_BONES.indexOf(n));
+    for (const k in geo) { const si = geo[k].attributes.skinIndex; for (let i = 0; i < si.array.length; i++) si.array[i] = Math.max(0, map[si.array[i]]); }
+    const tl = new THREE.TextureLoader(), tex = {};
+    await Promise.all([['detail', 'body_detail', true], ['nor', 'body_nor', false], ['blonde', 'head_blonde', true], ['brown', 'head_brown', true]].map(async ([k, f, srgb]) => {
+      const t = tex[k] = await tl.loadAsync(`assets/rider/${f}.jpg`); t.flipY = false; t.anisotropy = 4; if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    }));
+    // the size of the head (for fitting the helmet): the points that belong wholly to the head
+    const P = geo.head.attributes.position, SI = geo.head.attributes.skinIndex, SW = geo.head.attributes.skinWeight, box = new THREE.Box3(), v = new V3();
+    for (let i = 0; i < P.count; i++) if (SI.getX(i) === 3 && SW.getX(i) > 0.95) box.expandByPoint(v.fromBufferAttribute(P, i));
+    // (and of the top of the skull alone, without ears or ponytail)
+    const cap = RIDER.cap = new THREE.Box3();
+    for (let i = 0; i < P.count; i++) if (SI.getX(i) === 3 && SW.getX(i) > 0.95 && P.getY(i) > box.max.y - 0.07) cap.expandByPoint(v.fromBufferAttribute(P, i));
+    RIDER.head = box; RIDER.J = J; RIDER.tex = tex; RIDER.geo = geo;
+  } catch (e) { console.warn('scanned rider not loaded, keeping the simple one', e); }
+})();
+// the frame of a limb bone: along the limb (y), with x the axis the joint below or above it folds about
+const _rx = new V3(), _ry = new V3(), _rz = new V3(), _rm = new THREE.Matrix4(), _rq = new THREE.Quaternion(), _rd = new V3(), _rd2 = new V3(), _rh = new V3(), _ru = new V3(), _rf = new V3();
+function limbFrame(d, h, q) { _ry.copy(d); _rx.copy(h).addScaledVector(d, -h.dot(d)).normalize(); _rz.crossVectors(_rx, _ry); return q.setFromRotationMatrix(_rm.makeBasis(_rx, _ry, _rz)); }
+// how the avatar's points hang on each bone as it stands in its file (once)
+function riderInit() {
+  const J = RIDER.J, K = RIDER.K, inv = [], hb = RIDER.head, HK = RIDER.HEAD_K;
+  const rigid = (p) => inv.push(new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z));
+  const limb = (a, b, h) => { const q = new THREE.Quaternion(); limbFrame(_rd.subVectors(b, a).normalize(), h, q); inv.push(new THREE.Matrix4().compose(a, q, new V3(1, 1, 1)).invert()); return a.distanceTo(b); };
+  const len = {};
+  rigid(new V3(0, J.pelvis.y + 0.018, -0.02));                                    // pelvis: on the figure's hip ball
+  rigid(new V3(0, J.pelvis.y, -0.035));                                           // torso: from the hips up
+  rigid(J.neck);
+  // head: the chin a hand's breadth under the middle of the figure's head
+  RIDER.headAt = new V3(0, hb.min.y + 0.1 / HK, (RIDER.cap.min.z + RIDER.cap.max.z) / 2);
+  rigid(RIDER.headAt);
+  for (const s of ['L', 'R']) {
+    const ua = J['ua' + s], fa = J['fa' + s], hand = J['hand' + s], tip = J['tip' + s], th = J['th' + s], sh = J['sh' + s], foot = J['foot' + s];
+    const hArm = new V3().crossVectors(_rd.subVectors(fa, ua).normalize(), _rd2.subVectors(hand, fa).normalize()).normalize(), hLeg = new V3(1, 0, 0);
+    len['ua' + s] = limb(ua, fa, hArm); len['fa' + s] = limb(fa, hand, hArm); limb(hand, tip, hArm);
+    len['th' + s] = limb(th, sh, hLeg); len['sh' + s] = limb(sh, foot, hLeg);
+    rigid(new V3(foot.x, foot.y - 0.03 / K, foot.z + 0.06 / K));                  // foot: on the figure's boot
+  }
+  RIDER.inv = inv; RIDER.len = len;
+}
+// dress a figure in the avatar
+function riderSkin(P, parts, helmet) {
+  if (!RIDER.inv) riderInit();
+  const look = P.look, K = RIDER.K, T = RIDER.tex;
+  const hide = riderSkin.hide ??= new THREE.MeshBasicMaterial({ visible: false });
+  for (const m of parts) if (m !== helmet) { m.material = hide; m.castShadow = false; }
+  // the clothes, told apart by where they lie on the avatar's sheet of cloth: shirt and sleeves become the jacket, jeans the breeches
+  const cloth = RIDER.geo.cloth.clone(), uv = cloth.attributes.uv, col = new Float32Array(uv.count * 3), cj = new THREE.Color(look.jacket), cb = new THREE.Color(0xe9e4d8);
+  for (let i = 0; i < uv.count; i++) { const u = uv.getX(i), t = uv.getY(i), c = (u > 0.325 && u < 0.69) || (t > 0.26 && t < 0.53) ? cj : cb; col.set([c.r * 1.7, c.g * 1.7, c.b * 1.7], i * 3); }
+  cloth.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const fair = new THREE.Color(look.hair).getHSL({}).l > 0.5;
+  const mats = [
+    new THREE.MeshStandardMaterial({ map: T.detail, normalMap: T.nor, normalScale: new THREE.Vector2(0.8, -0.8), vertexColors: true, roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({ map: T.detail, normalMap: T.nor, normalScale: new THREE.Vector2(0.5, -0.5), color: 0x1c1815, roughness: 0.38 }),
+    new THREE.MeshStandardMaterial({ map: fair ? T.blonde : T.brown, roughness: 0.62 }),
+  ];
+  P.mats.push(...mats);
+  const bones = RIDER_BONES.map(() => { const b = new THREE.Object3D(); P.group.add(b); return b; });
+  const skeleton = new THREE.Skeleton(bones, RIDER.inv.map(m => m.clone()));
+  P.skin = { bones, meshes: [] };
+  [cloth, RIDER.geo.leather, RIDER.geo.head].forEach((geo, i) => {
+    const m = new THREE.SkinnedMesh(geo, mats[i]); m.bind(skeleton, new THREE.Matrix4()); m.castShadow = m.receiveShadow = true; m.frustumCulled = false;
+    P.group.add(m); P.skin.meshes.push(m);
+  });
+  // the helmet is sized and set to the avatar's head
+  const hb = RIDER.head, cp = RIDER.cap, HK = RIDER.HEAD_K, A = RIDER.headAt, halfW = (cp.max.x - cp.min.x) / 2 * HK * 1.06 + 0.012, top = (hb.max.y - A.y) * HK + 0.01, k = halfW / 0.104;
+  helmet.scale.set(k, k, ((cp.max.z - cp.min.z) / 2 * HK * 1.04 + 0.012) / 0.104); helmet.position.set(0, top - 0.128 * k, ((cp.min.z + cp.max.z) / 2 - A.z) * HK);
+  // the bones are laid on the figure's parts just before the world is drawn, whatever posed them
+  const up = THREE.Object3D.prototype.updateMatrixWorld;
+  P.group.updateMatrixWorld = function (force) { riderSync(P); up.call(this, force); };
+}
+function riderSync(P) {
+  const b = P.skin.bones, K = RIDER.K, L = RIDER.len;
+  b[0].position.copy(P.pelvis.position); b[0].quaternion.copy(P.pelvis.quaternion); b[0].scale.set(1.3, 1.1, 1.2);
+  _ru.set(0, 1, 0).applyQuaternion(P.torso.quaternion); _rf.set(0, 0, 1).applyQuaternion(P.torso.quaternion);
+  b[1].position.copy(P.torso.position).addScaledVector(_ru, -0.22); b[1].quaternion.copy(P.torso.quaternion); b[1].scale.set(1.3, 1.073, 1.2);
+  b[2].position.copy(b[1].position).addScaledVector(_ru, 0.468).addScaledVector(_rf, -0.022); b[2].quaternion.copy(P.neckM.quaternion); b[2].scale.setScalar(1.15);
+  b[3].position.copy(P.headG.position); b[3].quaternion.copy(P.headG.quaternion); b[3].scale.setScalar(RIDER.HEAD_K);
+  let i = 4;
+  for (const [sx, s] of [[1, 'L'], [-1, 'R']]) {
+    const l = P.limbs[sx];
+    // arm: the elbow folds about the axis square to both halves (or, held straight, as if it were about to fold forwards)
+    _rd.set(0, 1, 0).applyQuaternion(l.ua.quaternion); _rd2.set(0, 1, 0).applyQuaternion(l.fa.quaternion);
+    _rh.crossVectors(_rd, _rd2).addScaledVector(_rz.crossVectors(_rd, _rf), 0.06);
+    b[i].position.copy(l.ua.position).addScaledVector(_rd, -P.L_UA / 2); limbFrame(_rd, _rh, b[i].quaternion); b[i].scale.set(K, P.L_UA / L['ua' + s], K); i++;
+    b[i].position.copy(l.fa.position).addScaledVector(_rd2, -P.L_FA / 2); limbFrame(_rd2, _rh, b[i].quaternion); b[i].scale.set(K, (P.L_FA - RIDER.WRIST) / L['fa' + s], K); i++;
+    b[i].position.copy(l.hand.position).addScaledVector(_rd2, -RIDER.WRIST); b[i].quaternion.copy(b[i - 1].quaternion); b[i].scale.setScalar(K * 0.95); i++;
+    // leg: the knee folds backwards
+    _rd.set(0, 1, 0).applyQuaternion(l.th.quaternion); _rd2.set(0, 1, 0).applyQuaternion(l.sh.quaternion);
+    _rh.crossVectors(_rd, _rd2).addScaledVector(_rz.crossVectors(_rf, _rd), 0.06);
+    b[i].position.copy(l.th.position).addScaledVector(_rd, -P.L_TH / 2); limbFrame(_rd, _rh, b[i].quaternion); b[i].scale.set(K, P.L_TH / L['th' + s], K); i++;
+    b[i].position.copy(l.sh.position).addScaledVector(_rd2, -P.L_SH / 2); limbFrame(_rd2, _rh, b[i].quaternion); b[i].scale.set(K, P.L_SH / L['sh' + s], K); i++;
+    b[i].position.copy(l.foot.position); b[i].quaternion.copy(l.foot.quaternion); b[i].scale.setScalar(K); i++;
+  }
+}
+
+// worked out when the first horse is built: the bind pose, and the line of the sculpt's crest (where the mane grows)
+function sculptInit() {
+  if (SCULPT.bindInv || SCULPT.initing) return;
+  SCULPT.initing = true;
+  const bind = sculptBindPose(buildHorse(BREEDS[0], { tack: false, skin: false }));
+  const he = bind[2].elements, hs = Math.hypot(he[8], he[9], he[10]);
+  SCULPT.head = { p: new V3(he[12], he[13], he[14]), z: new V3(he[8], he[9], he[10]).divideScalar(hs), y: new V3(he[4], he[5], he[6]).divideScalar(hs), len: 0.5 };
+  SCULPT.earDir = new V3(0, 0.95, 0.3).transformDirection(bind[3].clone().invert());   // the way the sculpt's ears point, in an ear bone's own space
+  const inv = bind.map(m => m.clone().invert());
+  // the skin along the middle of the back of the neck, in the neck's own space
+  const P = SCULPT.geo.coat.attributes.position, N = SCULPT.geo.coat.attributes.normal, v = new V3(), crest = [];
+  for (let i = 0; i < P.count; i++) if (Math.abs(P.getX(i)) < 0.04 && N.getY(i) + N.getZ(i) * -0.3 > 0.2 && P.getY(i) > 1.3 && P.getZ(i) > 0.3) crest.push(v.fromBufferAttribute(P, i).applyMatrix4(inv[1]).clone());
+  // the sculpted head's shape in the head bone's space (as it is drawn: a little enlarged), for fitting the bridle
+  const toHead = new THREE.Matrix4().makeScale(SCULPT.HEAD_K, SCULPT.HEAD_K, SCULPT.HEAD_K).multiply(inv[2]);
+  // (the ears are left out: the bridle and the forelock lie on the skull, not over the ears)
+  const SI = SCULPT.geo.coat.attributes.skinIndex, SW = SCULPT.geo.coat.attributes.skinWeight;
+  const onEar = (i) => { let e = 0, h = 0; for (let k = 0; k < 4; k++) { const b = SI.getComponent(i, k), w = SW.getComponent(i, k); if (b === 3 || b === 4) e += w; else if (b === 2) h += w; } return e > 0.15; };
+  const T = SCULPT.headTable = headTable((f) => { for (let i = 0; i < P.count; i++) { if (onEar(i)) continue; v.fromBufferAttribute(P, i).applyMatrix4(toHead); if (Math.abs(v.x) < 0.17 && Math.abs(v.y) < 0.24 && v.z > -0.17 && v.z < 0.7) f(v.x, v.y, v.z); } }, -0.05);
+  const E = SCULPT.geo.eye.attributes.position; let ez = 0, ey = 0, ex = 0; for (let i = 0; i < E.count; i++) { v.fromBufferAttribute(E, i).applyMatrix4(toHead); ez += v.z; ey += v.y; ex += Math.abs(v.x); }
+  T.zEye = ez / E.count; T.zNose = T.z1;
+  T.thEye = Math.atan2(ey / E.count - T.cy(T.zEye), ex / E.count);      // how far round the head the eye is, up from the widest point
+  // the line down the middle of the forehead (height for each 3 cm along the head), for the forelock to lie on
+  const mid = new Float32Array(30).fill(-9);
+  for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(toHead); if (Math.abs(v.x) < 0.03 && Math.abs(v.y) < 0.3 && v.z > -0.2 && v.z < 0.65) { const k = Math.round((v.z + 0.2) / 0.03); mid[k] = Math.max(mid[k], v.y); } }
+  T.top = (z) => { const f = clamp((z + 0.2) / 0.03, 0, 28), k = Math.floor(f), a = mid[k] > -9 ? mid[k] : 0, b = mid[k + 1] > -9 ? mid[k + 1] : a; return a + (b - a) * (f - k); };
+  // the barrel's shape in the body bone's space (points that hang mostly on the body: no legs, neck or tail), for fitting saddle and girth
+  const inBody = (i) => { let b = 0; for (let k = 0; k < 4; k++) if (SI.getComponent(i, k) === 0) b += SW.getComponent(i, k); return b > 0.6; };
+  { let lo = 9, hi = -9; for (let i = 0; i < P.count; i++) { if (!inBody(i)) continue; v.fromBufferAttribute(P, i).applyMatrix4(inv[0]); if (Math.abs(v.z) < 0.15) { lo = Math.min(lo, v.y); hi = Math.max(hi, v.y); } } SCULPT.BODY_CY = (lo + hi) / 2; }
+  SCULPT.bodyTable = headTable((f) => { for (let i = 0; i < P.count; i++) { if (!inBody(i)) continue; v.fromBufferAttribute(P, i).applyMatrix4(inv[0]); if (v.z > -0.5 && v.z < 0.6) { f(v.x, v.y, v.z); f(-v.x, v.y, v.z); } } }, SCULPT.BODY_CY, -0.5, 19, 0.06);
+  SCULPT.neckPts = []; for (let i = 0; i < P.count; i++) if (P.getY(i) > 1.1 && P.getZ(i) > 0.25) SCULPT.neckPts.push(v.fromBufferAttribute(P, i).applyMatrix4(inv[1]).clone());
+  SCULPT.crest = crest; SCULPT.bindInv = inv; SCULPT.initing = false;
+}
+// where the sculpt's crest is, measured from point p on the old neck's spine along n (its 'up'); null where the sculpt has none
+function sculptCrestAt(p, tan, n) {
+  let best = null;
+  for (const q of SCULPT.crest) { const a = (q.y - p.y) * tan.y + (q.z - p.z) * tan.z; if (Math.abs(a) < 0.035) { const h = (q.y - p.y) * n.y + (q.z - p.z) * n.z; if (best === null || h > best) best = h; } }
+  return best;
+}
+function sculptHorse(R) { applySculpt(R); }
+// a coat of short hair: fine streaks that lie along the body (down the legs) lighten, darken and roughen the skin a little, and
+// broad soft patches break up the flat colour. Worked out in the shader from where each point sits on the unposed horse, so it
+// needs no texture and stays put as the horse moves; the streaks fade out with distance instead of shimmering
+function coatGrain(m) {
+  m.customProgramCacheKey = () => 'coatGrain';
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'varying vec3 vBind;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vBind = position;');
+    sh.fragmentShader = `varying vec3 vBind;
+float coatGrainV = 0.0;
+float coatH(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float coatN(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(coatH(i), coatH(i + vec3(1, 0, 0)), f.x), mix(coatH(i + vec3(0, 1, 0)), coatH(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(coatH(i + vec3(0, 0, 1)), coatH(i + vec3(1, 0, 1)), f.x), mix(coatH(i + vec3(0, 1, 1)), coatH(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+` + sh.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  { float leg = smoothstep(0.85, 0.6, vBind.y);
+    vec3 sc = mix(vec3(650.0, 650.0, 80.0), vec3(650.0, 80.0, 650.0), leg);
+    float fade = clamp(1.7 - length(fwidth(vBind * 650.0)) * 0.7, 0.0, 1.0);
+    float g = coatN(vBind * sc) * 0.6 + coatN(vBind * sc * 2.3 + 7.0) * 0.4;
+    coatGrainV = (g - 0.5) * fade;
+    diffuseColor.rgb *= 1.0 + coatGrainV * 0.3 + (coatN(vBind * 6.0) - 0.5) * 0.12 + (coatN(vBind * 23.0 + 3.0) - 0.5) * 0.07; }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = clamp(roughnessFactor + coatGrainV * 0.45, 0.05, 1.0);');
+  };
+}
+
+// ---- hair: manes, forelocks and tails of the sculpted horses are sheets that show a picture of strands (drawn here), cut out
+// wherever the picture is empty, so the edge of a mane is loose hair and not a solid shape
+const HAIR = { tex: null, depth: null };
+function hairTexture() {
+  if (HAIR.tex) return HAIR.tex;
+  const W = 256, Hh = 512, cv = document.createElement('canvas'); cv.width = W; cv.height = Hh;
+  const g = cv.getContext('2d'); g.lineCap = 'round';
+  let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  // each strand runs from the root (top) down, wavering a little; most reach nearly to the tip, some stop short
+  for (let i = 0; i < 420; i++) {
+    const x0 = rnd() * W, len = Hh * (i < 300 ? 0.6 + 0.4 * Math.sqrt(rnd()) : 0.2 + 0.45 * rnd()), sway = (rnd() - 0.5) * 26, wave = 2 + rnd() * 5, ph = rnd() * 6, v = Math.round(120 + 135 * rnd());
+    g.strokeStyle = `rgb(${v},${v},${v})`; g.lineWidth = 1.6 + rnd() * 1.8;
+    for (const dx of [-W, 0, W]) {
+      g.beginPath();
+      for (let k = 0; k <= 24; k++) { const t = k / 24, x = x0 + dx + sway * t * t + wave * Math.sin(ph + t * 5), y = t * len; k ? g.lineTo(x, y) : g.moveTo(x, y); }
+      g.stroke();
+    }
+  }
+  g.fillStyle = '#d0d0d0'; g.fillRect(0, 0, W, 10);                     // solid at the root
+  const t = HAIR.tex = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 4;
+  HAIR.depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: t, alphaTest: 0.35, side: THREE.DoubleSide });
+  return t;
+}
+function hairCardMat(color) {
+  const m = new THREE.MeshStandardMaterial({ color, map: hairTexture(), alphaTest: 0.35, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.5, metalness: 0 });
+  m.color.lerp(new THREE.Color(0x6b5a4a), 0.12).multiplyScalar(1.5);   // the strand picture darkens it: lift it back to the breed's hair colour
+  // sheets carry rounded normals: keep them on both faces
+  // flow (x, y, z: how far the tips are carried, w: time): the hair is pinned at its roots and moves more and more towards the
+  // tips, with a ripple running along it. The rig sets it each frame from the pace (updateRig)
+  const flow = m.userData.flow = { value: new THREE.Vector4() };
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uFlow = flow;
+    sh.vertexShader = 'uniform vec4 uFlow;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n  { float ht = 1.0 - uv.y; float rp = sin(uFlow.w * 9.0 + position.z * 14.0 + position.y * 9.0); transformed += uFlow.xyz * ht * ht * (1.0 + 0.35 * rp) + vec3(0.012 * rp * ht * ht * min(1.0, length(uFlow.xyz) * 12.0 + 0.25), 0.0, 0.0); }');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  normal = normalize(vNormal);');
+  };
+  return m;
+}
+// one sheet of hair through the points rows[r][c] (row 0 is the roots); nrm(r, c, out) gives each point's normal
+function hairSheet(rows, nrm, u0, u1) {
+  const R = rows.length, C = rows[0].length, pos = new Float32Array(R * C * 3), nor = new Float32Array(R * C * 3), uv = new Float32Array(R * C * 2), idx = [], n = new V3();
+  for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+    const k = r * C + c, p = rows[r][c]; pos.set([p.x, p.y, p.z], k * 3);
+    nrm(r, c, n).normalize(); nor.set([n.x, n.y, n.z], k * 3);
+    uv.set([u0 + (u1 - u0) * c / (C - 1), 1 - r / (R - 1)], k * 2);
+    if (r < R - 1 && c < C - 1) idx.push(k, k + C, k + 1, k + 1, k + C, k + C + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx);
+  return g;
+}
+// how wide the sculpted neck is (half its width) at a point of its middle plane, in the neck's own space
+function sculptNeckHalf(y, z) {
+  let w = 0;
+  for (const q of SCULPT.neckPts) { const dy = q.y - y, dz = q.z - z; if (dy * dy + dz * dz < 0.0049 && Math.abs(q.x) > w) w = Math.abs(q.x); }
+  return w;
+}
+// the shape of a head as a table: for each step along it (the head's own z) its middle height and, for 32 directions round
+// that middle, how far out the skin is. each(f) feeds it the points of the head, in the head's own space
+function headTable(each, centre = null, Z0 = -0.16, NZ = 44, DZ = 0.02) {   // centre: a fixed middle height, where the skin alone does not give a good one
+  const NA = 32, lo = new Float32Array(NZ).fill(9), hi = new Float32Array(NZ).fill(-9), rr = new Float32Array(NZ * NA).fill(-1);
+  const row = (z) => clamp(Math.round((z - Z0) / DZ), 0, NZ - 1);
+  let z1 = -9;
+  each((x, y, z) => { if (Math.abs(x) > 0.05) return; const j = row(z); lo[j] = Math.min(lo[j], y); hi[j] = Math.max(hi[j], y); z1 = Math.max(z1, z); });
+  const mid = new Float32Array(NZ); let first = -1, last = -1;
+  for (let j = 0; j < NZ; j++) if (hi[j] > -9) { mid[j] = (lo[j] + hi[j]) / 2; if (first < 0) first = j; last = j; }
+  for (let j = 0; j < NZ; j++) if (hi[j] <= -9) mid[j] = mid[clamp(j, first, last)];
+  if (centre !== null) mid.fill(centre);
+  each((x, y, z) => { const j = row(z), a = Math.atan2(y - mid[j], x), i = ((Math.round(a / TAU * NA) % NA) + NA) % NA, r = Math.hypot(x, y - mid[j]); if (r > rr[j * NA + i]) rr[j * NA + i] = r; });
+  // directions that no point fell in take their neighbours' distance; rows past either end take the nearest row
+  for (let j = first; j <= last; j++) for (let i = 0; i < NA; i++) if (rr[j * NA + i] < 0) {
+    let a = 1, b = 1; while (a < NA && rr[j * NA + (i - a + NA) % NA] < 0) a++; while (b < NA && rr[j * NA + (i + b) % NA] < 0) b++;
+    rr[j * NA + i] = a < NA ? -2 - (rr[j * NA + (i - a + NA) % NA] * b + rr[j * NA + (i + b) % NA] * a) / (a + b) : -2;
+  }
+  for (let k = 0; k < rr.length; k++) if (rr[k] <= -2) rr[k] = -2 - rr[k];
+  // even the table out (twice, along the head and round it), so a strap laid on it runs smoothly over brow and cheekbone
+  for (let pass = 0; pass < 2; pass++) {
+    const o = rr.slice();
+    for (let j = first; j <= last; j++) for (let i = 0; i < NA; i++) {
+      const a = o[Math.max(first, j - 1) * NA + i], b = o[Math.min(last, j + 1) * NA + i], c = o[j * NA + (i + NA - 1) % NA], d = o[j * NA + (i + 1) % NA];
+      rr[j * NA + i] = Math.max(o[j * NA + i] * 0.4 + (a + b + c + d) * 0.15, o[j * NA + i] - 0.006);
+    }
+  }
+  // a second table for straps, which bridge the hollows (eye socket, under the cheekbone): the highest skin nearby, evened out
+  const env = rr.slice();
+  for (let j = first; j <= last; j++) for (let i = 0; i < NA; i++) {
+    let m = 0; for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) m = Math.max(m, rr[clamp(j + dj, first, last) * NA + (i + di + NA) % NA]);
+    env[j * NA + i] = m;
+  }
+  for (let pass = 0; pass < 3; pass++) {
+    const o = env.slice();
+    for (let j = first; j <= last; j++) for (let i = 0; i < NA; i++)
+      env[j * NA + i] = o[j * NA + i] * 0.4 + (o[Math.max(first, j - 1) * NA + i] + o[Math.min(last, j + 1) * NA + i] + o[j * NA + (i + NA - 1) % NA] + o[j * NA + (i + 1) % NA]) * 0.15;
+  }
+  const at = (z) => clamp((z - Z0) / DZ, first, last);
+  const sample = (t) => (z, th) => {
+    const f = at(z), j = Math.floor(f), u = f - j, j2 = Math.min(last, j + 1), g = ((th / TAU * NA) % NA + NA) % NA, i = Math.floor(g), w = g - i, i2 = (i + 1) % NA;
+    return (t[j * NA + i] * (1 - w) + t[j * NA + i2] * w) * (1 - u) + (t[j2 * NA + i] * (1 - w) + t[j2 * NA + i2] * w) * u;
+  };
+  return {
+    z1,
+    cy: (z) => { const f = at(z), j = Math.floor(f), u = f - j; return mid[j] * (1 - u) + mid[Math.min(last, j + 1)] * u; },
+    r: sample(rr), env: sample(env),
+  };
+}
+function applySculpt(R) {
+  const { B } = R, bones = sculptBonesOf(R), skeleton = new THREE.Skeleton(bones, SCULPT.bindInv.map(m => m.clone()));
+  // long ears (the donkey): stretch the skin of each ear along the ear
+  if (B.earL > 1.15) for (const i of [3, 4]) {
+    const d = SCULPT.earDir, k = B.earL / 1.0 - 1, e = new THREE.Matrix4().set(1 + k * d.x * d.x, k * d.x * d.y, k * d.x * d.z, 0, k * d.y * d.x, 1 + k * d.y * d.y, k * d.y * d.z, 0, k * d.z * d.x, k * d.z * d.y, 1 + k * d.z * d.z, 0, 0, 0, 0, 1);
+    skeleton.boneInverses[i].premultiply(e);
+  }
+  skeleton.boneInverses[2].premultiply(new THREE.Matrix4().makeScale(SCULPT.HEAD_K, SCULPT.HEAD_K, SCULPT.HEAD_K));   // a slightly larger head than the sculpt's
+  const mats = { coat: R.skinMats.coatMat, hoof: R.skinMats.hoofMat, eye: R.skinMats.eyeMat };
+  R.sculptMeshes = [];
+  for (const name in SCULPT.geo) {
+    let geo = SCULPT.geo[name];
+    if (name === 'coat') { geo = geo.clone(); geo.setAttribute('color', new THREE.BufferAttribute(sculptCoat(B), 3)); }
+    const mesh = new THREE.SkinnedMesh(geo, mats[name]);
+    mesh.bind(skeleton, new THREE.Matrix4()); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false;
+    R.root.add(mesh); R.sculptMeshes.push(mesh);
+  }
+  for (const o of R.loftSkin) o.visible = false;
+}
+// the coat, painted vertex by vertex with the breed's colours: dark points or white socks on the legs, a paler or darker muzzle,
+// a blaze, and the breed's pattern (dapples, patches, stripes)
+const _sc = new THREE.Color(), _sp = new V3();
+function sculptCoat(B) {
+  const g = SCULPT.geo.coat, P = g.attributes.position, N = g.attributes.normal, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, out = new Float32Array(P.count * 3);
+  const coat = new THREE.Color(B.coat), dark = coat.clone().multiplyScalar(0.72), points = new THREE.Color(B.points), muzzle = new THREE.Color(B.muzzle), white = new THREE.Color(WHITE);
+  const pattern = B.pattern ? PATTERNS[B.pattern] : null, H = SCULPT.head;
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), nx = N.getX(i), ny = N.getY(i), nz = N.getZ(i);
+    // which part of the horse this vertex mostly belongs to
+    let bi = 0, bw = -1; for (let k = 0; k < 4; k++) { const w = SW.getComponent(i, k); if (w > bw) { bw = w; bi = SI.getComponent(i, k); } }
+    const leg = bi >= 5 && bi < 25 ? Math.floor((bi - 5) / 5) : -1, seg = leg >= 0 ? (bi - 5) % 5 : -1;
+    const part = leg >= 0 ? (seg >= 2 ? 'lower' : 'leg') : bi === 1 ? 'neck' : bi >= 2 && bi <= 4 ? 'head' : 'body';
+    _sc.copy(coat);
+    if (part !== 'lower') _sc.multiplyScalar(1 - B.top * Math.max(0, ny) ** 2);
+    if (leg >= 0) {
+      // legs darken to the points from the forearm and the gaskin down; a sock is white from the fetlock to halfway up the cannon
+      const front = leg < 2, k = 1 - sstep(front ? 0.5 : 0.52, front ? 0.86 : 0.9, y);
+      _sc.lerp(dark, Math.min(1, k * 2)).lerp(points, Math.max(0, k * 2 - 1));
+      if (B.socks[leg]) _sc.lerp(white, 1 - sstep(0.3, 0.38, y + 0.03 * noise3(x * 30, y * 9, z * 30)));
+    }
+    if (part === 'head') {
+      // along the head (0 at the poll, 1 at the lips), and how far round to the front of the face this vertex looks
+      const dx = x, dy = y - H.p.y, dz = z - H.p.z, t = clamp((dy * H.z.y + dz * H.z.z) / H.len, 0, 1), sa = ny * H.y.y + nz * H.y.z, ca = nx;
+      if (B.blaze) { const m = BLAZES[B.blaze](t * 0.8, ca, sa); if (m > 0) _sc.lerp(white, m); }
+      _sc.lerp(muzzle, sstep(0.74, 0.92, t) * 0.9);
+      if (B.pattern === 'donkey') _sc.lerp(_light, sstep(0.66, 0.8, t));
+    }
+    if (pattern && part !== 'lower') { _sp.set(x, y, z); pattern(_sc, _sp, part, ny); }
+    // soft shading in the folds, which the sculpt has and flat colour would hide
+    out[i * 3] = _sc.r; out[i * 3 + 1] = _sc.g; out[i * 3 + 2] = _sc.b;
+  }
+  return out;
+}
+
 // opts: { tack: false (no saddle/bridle), detail (tube resolution, 1 = full) }. B.bodyL (barrel length) and B.eyeS (eye size) default to 1
 function buildHorse(B, opts = {}) {
   const k = B.k, kw = B.kw, BL = B.bodyL ?? 1;
+  // horses, ponies, the donkey, the zebra and the unicorn wear the sculpted body (see 'sculpted horse' below); its quarters
+  // are as long as a real horse's, so the hind legs and the tail sit a little further back than on the tube-built animals
+  const sculpt = !!SCULPT.geo && opts.sculpt !== false && ((opts.detail ?? 1) >= 1 || opts.sculpt === true) && !B.ossicones && B.tail !== 'dragon';   // background animals ask for it by name
+  if (sculpt) sculptInit();
   loftDetail = opts.detail ?? 1;
   const COAT_D = new THREE.Color(B.coat).multiplyScalar(0.72);
   const POINTS = B.points;
@@ -2283,12 +2819,15 @@ function buildHorse(B, opts = {}) {
     const q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), m = new THREE.Matrix4();
     const style = B.mane;
     const spikes = style === 'spikes', per = spikes ? 1 : style === 'flat' ? 2 : 3;
-    for (let i = 0; i < 70; i++) {
+    const cards = sculpt && !!SCULPT.bindInv;
+    var hairFlow = null;                    // the sculpted horses grow sheets of hair instead (below)
+    for (let i = 0; i < 70 && !cards; i++) {
       if (spikes && i % 6) continue;
       const t = 0.1 + 0.86 * (i / 69);
       P.getPoint(t, p); D.getPoint(t, d); P.getTangent(t, tan); tan.x = 0; tan.normalize();
       n.crossVectors(tan, side).normalize();
-      const crest = p.clone().addScaledVector(n, d.y * 0.93);
+      const sh = sculpt && SCULPT.crest ? sculptCrestAt(p, tan, n) : null;
+      const crest = p.clone().addScaledVector(n, sh !== null ? sh - 0.012 : d.y * 0.93);
       for (let j = 0; j < per; j++) {
         let len, rad;
         if (spikes) {
@@ -2314,8 +2853,58 @@ function buildHorse(B, opts = {}) {
         g.applyMatrix4(m); locks.push(g);
       }
     }
-    neck.add(mk(mergeGeometries(locks), hairMat));
-    if (B.forelock > 0) {
+    if (locks.length) neck.add(mk(mergeGeometries(locks), hairMat));
+    if (cards) {
+      const cardMat = hairCardMat(B.hair); mats.push(cardMat); hairFlow = cardMat.userData.flow;
+      const put = (parent, geos) => { const o = mk(mergeGeometries(geos), cardMat); o.customDepthMaterial = HAIR.depth; o.userData.fitted = true; parent.add(o); return o; };
+      // mane: sheets rooted along the crest. They fall over the off side and lie against the neck (horses, ponies), or stand up
+      // short and stiff (donkey, zebra)
+      const N = 44, up = style === 'upright', sheets = [], base = up ? 0.085 : style === 'long' ? 0.3 : style === 'thick' ? 0.27 : 0.21;
+      const crestPts = [];
+      for (let i = 0; i <= N; i++) {
+        const t = 0.1 + 0.86 * (i / N);
+        P.getPoint(t, p); D.getPoint(t, d); P.getTangent(t, tan); tan.x = 0; tan.normalize(); n.crossVectors(tan, side).normalize();
+        const sh = sculptCrestAt(p, tan, n);
+        crestPts.push({ c: p.clone(), sh: sh !== null ? sh - 0.006 : d.y * 0.93, n: n.clone(), tan: tan.clone(), k: Math.min(1, 0.55 + 3 * (i / N), 0.35 + 4 * (1 - i / N)) });
+      }
+      // the height of the crest is read off the sculpt point by point and comes out uneven: take the middle value of each
+      // neighbourhood, then even it out, so the roots of the mane run in one clean line
+      const med = crestPts.map((_, i) => crestPts.slice(Math.max(0, i - 3), i + 4).map(q => q.sh).sort((a, b) => a - b)).map(w => w[w.length >> 1]);
+      crestPts.forEach((q, i) => { const w = med.slice(Math.max(0, i - 3), i + 4); q.c.addScaledVector(q.n, w.reduce((a, b) => a + b, 0) / w.length); });
+      for (let L = 0; L < (up ? 3 : style === 'flat' ? 3 : 4); L++) {
+        const rows = [], ROWS = up ? 3 : 6, lk = 1 - 0.13 * L;
+        for (let r = 0; r < ROWS; r++) rows.push(crestPts.map(({ c, n, tan, k }, i) => {
+          const h = Math.min(0.44, base * B.maneL) * k * lk * (r / (ROWS - 1)) * (0.9 + 0.2 * hash3(_p.set(i * 0.37, L * 1.7, 0.5)));
+          if (up) return c.clone().addScaledVector(n, h).addScaledVector(side, (L - 1) * 0.5 * h).addScaledVector(tan, -0.2 * h);
+          // down the side of the neck: out past the skin, and a little back towards the withers
+          const q = c.clone().addScaledVector(n, 0.006 - 0.82 * h).addScaledVector(tan, -0.57 * h);   // (straight down, as the neck is carried)
+          const half = r === 0 ? -0.012 : Math.min(lerp(0.14, 0.065, i / N), Math.max(0.02, sculptNeckHalf(q.y, q.z))) + 0.01 + 0.007 * L;
+          return q.addScaledVector(side, -half);
+        }));
+        sheets.push(hairSheet(rows, (r, c, o) => up ? o.set(L - 1 || 0.3, 0.2, 0) : o.set(-1, 0, 0).addScaledVector(crestPts[c].n, 0.55), L * 0.37, L * 0.37 + (up ? 9 : 5.5)));
+      }
+      if (!up) {
+        // a little hair stands along the crest itself and tips over to the near side, so the mane shows from both sides
+        const rows = [0, 1, 2, 3].map(r => crestPts.map(({ c, n, tan, k }) => { const f = r / 3, h = 0.075 * B.maneL * k; return c.clone().addScaledVector(n, 0.02 * Math.sin(f * Math.PI) + 0.004 - 0.6 * h * f * f).addScaledVector(side, 0.012 + (0.035 + 0.5 * h) * f).addScaledVector(tan, -0.1 * h * f); }));
+        sheets.push(hairSheet(rows, (r, c, o) => o.set(1, 0, 0).addScaledVector(crestPts[c].n, 0.8), 0.2, 0.2 + 7));
+      }
+      put(neck, sheets);
+      // forelock: a lock from the poll down the forehead, lying on the skin between the eyes
+      if (B.forelock > 0) {
+        const S = SCULPT.headTable, z0 = S.zEye - 0.09, len = 0.15 * Math.pow(B.forelock, 0.7), fl = [], top = S.top;
+        for (let L = 0; L < 3; L++) {
+          const rows = [], x0 = (L - 1) * 0.014;
+          for (let r = 0; r < 6; r++) {
+            const f = r / 5, z = z0 + len * f * (1 - 0.12 * L), w = lerp(0.034, 0.02, f) * (1 + 0.25 * L), row = [];
+            for (let c = 0; c < 5; c++) { const x = x0 * (1 + f) + (c / 4 - 0.5) * 2 * w; row.push(new V3(x, top(z) + 0.003 + 0.004 * L + 0.004 * Math.sin(f * Math.PI) - 2.2 * x * x, z)); }
+            rows.push(row);
+          }
+          fl.push(hairSheet(rows, (r, c, o) => o.set((c / 4 - 0.5) * 0.9, 1, 0.15), L * 0.41, L * 0.41 + 0.45));
+        }
+        put(head, fl);
+      }
+    }
+    if (B.forelock > 0 && !cards) {
       const fl = [];
       for (let i = 0; i < 11; i++) {
         const len = (0.13 + Math.random() * 0.06) * B.forelock / B.headS * 1.1;
@@ -2337,11 +2926,13 @@ function buildHorse(B, opts = {}) {
     const lens = [0.11, 0.1, 0.11, 0.11, 0.11, 0.11, 0.1, 0.09].map(l => l * B.tailL);
     const wid = (dragon ? [0.1, 0.095, 0.085, 0.074, 0.062, 0.05, 0.04, 0.03, 0.022] : tuft ? [0.045, 0.034, 0.028, 0.025, 0.024, 0.026, 0.045, 0.06, 0.025] : [0.05, 0.055, 0.07, 0.08, 0.085, 0.08, 0.065, 0.045, 0.02])
       .map((w, i) => i === 0 ? w : w * B.tailW);
-    let parent = new THREE.Group(); parent.position.set(0, 1.40, -0.93 * BL); body.add(parent);
+    let parent = new THREE.Group(); parent.position.set(0, 1.40, (sculpt ? -1.0 : -0.93) * BL); body.add(parent);
+    const tailRoot = parent, hairTail = sculpt && !tuft;          // a sculpted horse's full tail is sheets of hair (after this loop)
     for (let i = 0; i < lens.length; i++) {
       const g = new THREE.Group();
       if (i > 0) g.position.y = -lens[i - 1];
       parent.add(g);
+      if (hairTail) { tailSegs.push(g); parent = g; continue; }
       const coatSeg = dragon || (tuft ? i < 5 : i === 0);
       const c0 = coatSeg ? (i === 0 ? COAT_D : B.coat) : B.hair, c1 = dragon || (tuft && i < 4) ? B.coat : B.hair;
       g.add(mk(loft([
@@ -2353,6 +2944,32 @@ function buildHorse(B, opts = {}) {
       tailSegs.push(g); parent = g;
     }
     if (dragon) { const sp = mk(new THREE.ConeGeometry(0.085, 0.2, 4, 1).rotateX(Math.PI).scale(1, 1, 0.3), hairMat); sp.position.y = -lens[lens.length - 1] - 0.08; parent.add(sp); }
+    if (hairTail) {
+      // Built hanging straight down from the root of the tail, then bent by the tail's own bones like a skin. Sixteen sheets
+      // cross on the tail's line, turned every way, so there is hair to see from any side; the hair runs on well past the last bone.
+      const cum = [0]; for (const l of lens) cum.push(cum[cum.length - 1] + l);
+      const chain = cum[lens.length], LEN = chain + 0.42 * B.tailL, ROWS = 22, sheets = [], o3 = new V3();
+      const half = (t) => B.tailW * (t < 0.3 ? lerp(0.035, 0.1, t / 0.3) : t < 0.75 ? lerp(0.1, 0.125, (t - 0.3) / 0.45) : lerp(0.125, 0.075, (t - 0.75) / 0.25));
+      for (let c = 0; c < 16; c++) {
+        const a = (c / 16) * Math.PI + 0.25 * hash3(o3.set(c * 1.3, 0.2, 0.7)), ca = Math.cos(a), sa = Math.sin(a), off = 0.018 * (hash3(o3.set(c * 0.77, 1.9, 0.1)) - 0.5), kl = 0.82 + 0.18 * hash3(o3.set(c * 2.1, 0.4, 3.3));
+        const rows = [];
+        for (let r = 0; r <= ROWS; r++) { const t = r / ROWS, y = -LEN * kl * t, h = half(t); rows.push([new V3(ca * -h - sa * off, y, sa * -h + ca * off), new V3(-sa * off, y, ca * off), new V3(ca * h - sa * off, y, sa * h + ca * off)]); }
+        const u0 = hash3(o3.set(c * 0.31, 2.2, 0.9));
+        sheets.push(hairSheet(rows, (r, k, o) => o.set(ca * (k - 1) * 0.9 - sa * 0.5, 0, sa * (k - 1) * 0.9 + ca * 0.5), u0, u0 + 0.5));
+      }
+      const geo = mergeGeometries(sheets), P = geo.attributes.position, si = new Uint16Array(P.count * 4), sw = new Float32Array(P.count * 4);
+      for (let i = 0; i < P.count; i++) {
+        // each point follows the bone of the stretch of tail it is on, eased into the next one across every joint
+        const d = Math.min(-P.getY(i), chain - 1e-4); let b = 0; while (b < lens.length - 1 && d >= cum[b + 1]) b++;
+        const u = (d - cum[b]) / lens[b], nb = u < 0.5 ? Math.max(0, b - 1) : Math.min(lens.length - 1, b + 1), w = -P.getY(i) >= chain ? 0 : Math.abs(u - 0.5);
+        si.set([b, nb, 0, 0], i * 4); sw.set([1 - w, w, 0, 0], i * 4);
+      }
+      geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+      const cardMat = hairCardMat(B.hair); mats.push(cardMat);
+      const tail = new THREE.SkinnedMesh(geo, cardMat); tail.castShadow = true; tail.customDepthMaterial = HAIR.depth; tail.frustumCulled = false;
+      tail.bind(new THREE.Skeleton(tailSegs, cum.slice(0, lens.length).map(c => new THREE.Matrix4().makeTranslation(0, c, 0))), new THREE.Matrix4());
+      tailRoot.add(tail);
+    }
   }
 
   // legs
@@ -2360,7 +2977,7 @@ function buildHorse(B, opts = {}) {
   function buildLeg(front, left, sock) {
     const sx = left ? 1 : -1;
     const root = new THREE.Group();
-    root.position.set(sx * (front ? 0.15 : 0.17) * BW, 1.30, (front ? 0.50 : -0.62) * BL);
+    root.position.set(sx * (front ? 0.15 : 0.17) * BW, 1.30, (front ? 0.50 : sculpt ? -0.84 : -0.62) * BL);
     root.scale.set(kw, k, k);
     body.add(root);
     const lowCol = sock ? WHITE : POINTS;
@@ -2526,8 +3143,82 @@ function buildHorse(B, opts = {}) {
   }
 
   const R = { B, root: horse, body, neck, head, jaw, ears, tailSegs, legs, wings, mats, lift: 1.30 * (k - 1), extras: [] };
+  R.hairFlow = hairFlow || null;
+  if (sculpt) {
+    // the tube-built skin that the sculpted body replaces (hair, feathers, horns and wings stay)
+    const skinMats = new Set([coatMat, hoofMat, eyeMat, nostrilMat]);
+    // the whole tail stays (hair, or the donkey's and the zebra's coated tail with its tuft); everything on the ears goes
+    const tail = new Set(tailSegs.flatMap(g => g.children.filter(o => o.isMesh))), onEar = (o) => ears.some(e => { for (let q = o; q; q = q.parent) if (q === e) return true; return false; });
+    R.loftSkin = []; horse.traverse((o) => { if (o.isMesh && !tail.has(o) && (skinMats.has(o.material) || o === mouth || onEar(o))) R.loftSkin.push(o); });
+    const dock = tailSegs[0]?.children.find(o => o.isMesh);
+    if (dock && dock.material === coatMat && B.tail !== 'tuft') dock.material = hairMat;
+    R.skinMats = { coatMat, hoofMat, eyeMat };
+    coatMat.roughness = 0.62; coatMat.clearcoat = 0; coatMat.sheen = 0.45; coatGrain(coatMat);
+  }
   loftDetail = 1;
   if (opts.tack !== false) buildTack(R, bodyGeo, headGeo, mats);
+  if (sculpt) {
+    // the sculpted head is shorter than the tube-built one: what is worn on the head (forelock, bridle, bit, horn) is shrunk to fit
+    if (opts.skin !== false && SCULPT.bindInv) {
+      // what is worn on the head (forelock, bridle, bit, horn) was shaped on the tube-built head: lay it on the sculpted one,
+      // each point as far along the head, the same way round it, and as far off the skin as it was
+      // (and what is worn on the body, saddle, pad and girth, on the sculpted back: as far round the barrel and as far off the skin as it was)
+      if (R.tack) {
+        const LB = headTable((f) => { const a = bodyGeo.attributes.position; for (let i = 0; i < a.count; i++) { const z = a.getZ(i); if (z > -0.5 && z < 0.6) f(a.getX(i), a.getY(i), z); } }, SCULPT.BODY_CY, -0.5, 19, 0.06);
+        const SB = SCULPT.bodyTable, w = new V3(), tp = R.tack.parts;
+        for (const m of [...tp.pad, ...tp.saddle, ...tp.girth]) {
+          const a = m.geometry.attributes.position;
+          for (let i = 0; i < a.count; i++) {
+            w.fromBufferAttribute(a, i);
+            const cy = LB.cy(w.z), th = Math.atan2(w.y - cy, w.x), off = Math.hypot(w.x, w.y - cy) - LB.r(w.z, th), r = SB.env(w.z, th) + off + 0.004;
+            a.setXYZ(i, Math.cos(th) * r, SB.cy(w.z) + Math.sin(th) * r, w.z);
+          }
+          a.needsUpdate = true; m.geometry.computeVertexNormals(); m.geometry.computeBoundingSphere();
+        }
+        // the rider sits as much higher or lower as the sculpted back is
+        const z = R.tack.seatPos.z; R.tack.seatPos.y += SB.cy(z) + SB.env(z, Math.PI / 2) - LB.cy(z) - LB.r(z, Math.PI / 2);
+      }
+      const L = headTable((f) => { const a = headGeo.attributes.position; for (let i = 0; i < a.count; i++) f(a.getX(i), a.getY(i), a.getZ(i)); });
+      const S = SCULPT.headTable, k = (S.zNose - S.zEye) / (L.z1 - 0.14 * HL), v = new V3();
+      const move = (v) => {
+        const cy = L.cy(v.z), th = Math.atan2(v.y - cy, v.x), off = Math.hypot(v.x, v.y - cy) - L.r(v.z, th);
+        const z = S.zEye + (v.z - 0.14 * HL) * k, r = Math.max(0, S.env(z, th) + off * 0.8 + 0.003);
+        return v.set(Math.cos(th) * r, S.cy(z) + Math.sin(th) * r, z);
+      };
+      // the headpiece and the cheek straps are made afresh, led by where the sculpt's eye, ears and mouth are: a strap is a
+      // ribbon laid on the skin along a path given as (how far along the head, how far round it)
+      const ribbon = (path, w, n = 18) => {
+        const pos = [], idx = [], at = (z, th, o) => { const r = S.env(z, th) + 0.004; o.set(Math.cos(th) * r, S.cy(z) + Math.sin(th) * r, z); return o; };
+        const a = new V3(), b = new V3(), c = new V3(), t = new V3(), nr = new V3(), sd = new V3();
+        for (let i = 0; i <= n; i++) {
+          const [z, th] = path(i / n), [z0, th0] = path(Math.max(0, i - 1) / n), [z1, th1] = path(Math.min(n, i + 1) / n);
+          at(z, th, c); t.subVectors(at(z1, th1, a), at(z0, th0, b)).normalize();
+          nr.set(Math.cos(th), Math.sin(th), 0); sd.crossVectors(t, nr).normalize();
+          for (const e of [-1, 1]) pos.push(c.x + sd.x * e * w / 2, c.y + sd.y * e * w / 2, c.z + sd.z * e * w / 2);
+          if (i < n) { const q = i * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
+        }
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); return g;
+      };
+      const made = new Set();
+      if (R.tack) {
+        const [ring, ...cheeks] = R.tack.parts.bridle, bit = R.tack.bits[0].position.clone(); move(bit);
+        const zB = bit.z - 0.02, thB = Math.atan2(bit.y - S.cy(bit.z), Math.abs(bit.x)) + 0.25, zJ = S.zEye - SCULPT.BROW, thJ = S.thEye + 0.05;
+        const set = (m, geos) => { m.geometry.dispose(); m.geometry = mergeGeometries(geos); m.geometry.computeVertexNormals(); made.add(m); };
+        // browband across the forehead in front of the ears; cheek straps from its ends, bowed back round under the eyes, to the bit
+        set(ring, [ribbon((u) => [zJ, lerp(thJ, Math.PI - thJ, u)], 0.022, 24)]);
+        cheeks.forEach((m, i) => set(m, [ribbon((u) => { const q = 1 - u, th = q * q * thJ + 2 * q * u * (S.thEye - SCULPT.CHEEK) + u * u * thB; return [q * q * zJ + 2 * q * u * (S.zEye + 0.01) + u * u * zB, i ? Math.PI - th : th]; }, 0.018, 20)]));
+      }
+      for (const c of head.children) {
+        if (c === jaw || ears.includes(c) || R.loftSkin.includes(c) || c.userData.fitted || made.has(c)) continue;
+        if (c.isMesh && c.position.lengthSq() === 0 && c.quaternion.w === 1 && c.scale.x === 1) {
+          const a = c.geometry.attributes.position;
+          for (let i = 0; i < a.count; i++) { move(v.fromBufferAttribute(a, i)); a.setXYZ(i, v.x, v.y, v.z); }
+          a.needsUpdate = true; c.geometry.computeVertexNormals(); c.geometry.computeBoundingSphere();
+        } else { move(c.position); c.scale.multiplyScalar(0.85); }
+      }
+      sculptHorse(R);
+    }
+  }
   return R;
 }
 
@@ -2653,7 +3344,8 @@ function buildPerson(look) {
   const jacket = M(look.jacket), breeches = M(0xf1efe9, { roughness: 0.8 }), boots = M(0x111111, { roughness: 0.3, clearcoat: 0.6 }),
     skin = M(look.skin, { roughness: 0.6 }), glove = M(0x161616), helmetM = M(0x15171c, { roughness: 0.45, sheen: 0.8 }), hair = M(look.hair, { roughness: 0.7, sheen: 0.6 });
   const white = M(0xf4f1ea, { roughness: 0.7 }), lips = M(0xb4605a, { roughness: 0.6 });
-  const part = (geo, mat, parent = g) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; };
+  const parts = [];
+  const part = (geo, mat, parent = g) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; parent.add(m); parts.push(m); return m; };
   // reshape a ready-made solid point by point, then smooth its shading again (points that share a place share a normal)
   const sculpt = (geo, fn) => {
     const pos = geo.attributes.position, v = new V3();
@@ -2737,9 +3429,11 @@ function buildPerson(look) {
       foot: part(footGeo, boots),
     };
   }
-  return { look, size: look.size, group: g, mats, pelvis, torso, neckM, headG, limbs, L_TH, L_SH, L_UA, L_FA,
+  const P = { look, size: look.size, group: g, mats, pelvis, torso, neckM, headG, limbs, L_TH, L_SH, L_UA, L_FA,
     lean: 0, rise: 0, release: 0, walk: 0, mode: 'ride', horse: null, tr: 0, cfg: null,
     x: 0, z: 0, yaw: 0, speed: 0, turn: 0 };
+  if (RIDER.geo && look.scan !== false) riderSkin(P, parts, helmet);
+  return P;
 }
 
 // rider-local numbers for sitting on a particular horse
@@ -3849,6 +4543,8 @@ function updateRig(R, s, ctl, dt, time) {
   if (s.swishT < 0) { s.swishT = 3 + Math.random() * 6; s.swish = 0.35; }
   s.swish = damp(s.swish, 0, 0.9, dt);
   const run = clamp((aSpd / SM - 2) / 7, 0, 1);
+  // mane and forelock: carried back and lifted by the pace, bounced by the stride, stirred a little at rest
+  if (R.hairFlow) R.hairFlow.value.set(-0.035 * run, 0.05 * run + 0.022 * (run + 0.6 * wt) * Math.sin(TAU * 2 * ph), -0.12 * run - 0.012 * wt, time);
   tailSegs.forEach((g, i) => {
     g.rotation.x = lerp(TAIL_REST[i], TAIL_RUN[i], run) + (i === 0 ? jTail + 0.7 * rw + 0.5 * kx : jTail * 0.3) + run * 0.06 * Math.sin(time * 13 - i * 0.8) + (wt + wg) * 0.04 * Math.sin(TAU * 2 * ph - i * 0.5);
     g.rotation.z = (s.swish * 1.0 + 0.03) * Math.sin(time * 3.2 - i * 0.55) * (0.3 + i * 0.12) - s.turn * 0.05 * (i > 0 ? 1 : 0);
@@ -4001,8 +4697,8 @@ const TIMES = [
   { name: 'Dusk', sun: [-0.8, 0.06, 0.2], sunCol: 0xff8a5a, sunI: 1.0, sky: 0x7a86b4, gnd: 0x3a3634, hemiI: 0.75, top: 0x2c3b66, hor: 0xc98a78, exp: 1.3, lum: 0.5 },
 ];
 const WEATHERS = [
-  { name: 'Clear', cloud: 0, rain: 0, fog: 0, near: 40, far: 320 },
-  { name: 'Cloudy', cloud: 0.8, rain: 0, fog: 0, near: 35, far: 260 },
+  { name: 'Clear', cloud: 0, rain: 0, fog: 0, near: 70, far: 520 },
+  { name: 'Cloudy', cloud: 0.8, rain: 0, fog: 0, near: 50, far: 380 },
   { name: 'Rain', cloud: 1, rain: 1, fog: 0.15, near: 18, far: 150 },
   { name: 'Fog', cloud: 0.55, rain: 0, fog: 1, near: 3, far: 60 },
 ];
@@ -4018,6 +4714,7 @@ function envTarget() {
     top: C(T.top).lerp(grey.clone().multiplyScalar(0.92), W.cloud * 0.85),
     hor: C(T.hor).lerp(grey, W.cloud * 0.75).lerp(mist, W.fog),
     exp: T.exp, near: W.near, far: W.far, rain: W.rain, wet: W.rain, birds: T.lum * (1 - 0.7 * W.rain),
+    photo: 1 - 0.8 * W.fog, lum: 1 - 0.25 * W.rain,   // how much of the photographic sky shows, and how bright it is
   };
 }
 // rate: how fast the sky blends to the new setting (1.3 ≈ 3 s for a manual pick, 0.12 ≈ 30 s for weather rolling in on its own)
@@ -4062,7 +4759,7 @@ function updateAutoWeather(dt) {
 }
 const LIGHT_REF = (() => { const T = TIMES[1]; return 0.42 * T.sunI * new V3(...T.sun).normalize().y + 0.55 * T.hemiI; })();
 const SPACE_TOP = new THREE.Color(0x02030c), SPACE_HOR = new THREE.Color(0x0a1030);
-const _warmSky = new THREE.Color(0xffe9c4), _warmSun = new THREE.Color(0xffe2b0), _warmTop = new THREE.Color(0x2f7fd8), _warmHor = new THREE.Color(0xf0dcb4);
+const _photoHor = new THREE.Color(), _warmSky = new THREE.Color(0xffe9c4), _warmSun = new THREE.Color(0xffe2b0), _warmTop = new THREE.Color(0x2f7fd8), _warmHor = new THREE.Color(0xf0dcb4);
 function updateEnv(dt) {
   const k = 1 - Math.exp(-envRate * dt);
   for (const key in envTgt) {
@@ -4072,23 +4769,29 @@ function updateEnv(dt) {
   const e = envCur;
   sunDir.copy(e.sun);
   sun.color.copy(e.sunCol); sun.intensity = e.sunI;
-  hemi.color.copy(e.sky); hemi.groundColor.copy(e.gnd); hemi.intensity = e.hemiI;
+  hemi.color.copy(e.sky); hemi.groundColor.copy(e.gnd); hemi.intensity = e.hemiI * (skyPhoto.tex ? 0.22 : 1);   // the sky photo does most of the ambient light
   // on the way up to space the sky turns dark and the haze thins out, whatever the weather below
   const sk = SPACE.k = st ? smooth(clamp((altitude(st) - SPACE.fade) / (SPACE.floor - 10 - SPACE.fade), 0, 1)) : 0;
   const near = lerp(e.near, 500, sk), far = lerp(e.far, 1400, sk);
   sky.material.uniforms.top.value.copy(e.top).lerp(SPACE_TOP, sk);
+  updateSkyPhoto(dt);
+  const pk = skyPhoto.k = skyPhoto.tex ? (e.photo ?? 0) * skyPhoto.fade * (1 - sk) : 0, sg = skyPhoto.gain;
+  sky.material.uniforms.alpha.value = 1 - pk; sky.visible = pk < 0.995;
+  scene.backgroundIntensity = sg * (e.lum ?? 1) * (1 - sk); scene.environmentIntensity = 0.8 * sg * (e.lum ?? 1) * lerp(1, 0.35, sk);
   // the island has its own light: warmer, clearer air (ISLE.k: 1 on the island, 0 from the middle of the strait)
   const F0 = st ? camFocus() : null, ik = ISLE.k = F0 ? smooth(clamp(1 + coastD(ISLE, F0.x, F0.z) / 55, 0, 1)) * (1 - sk) : 0;
   if (ik > 0) { hemi.color.lerp(_warmSky, 0.45 * ik); sun.color.lerp(_warmSun, 0.5 * ik); sun.intensity *= 1 + 0.12 * ik; sky.material.uniforms.top.value.lerp(_warmTop, 0.5 * ik); }
-  FOG.copy(e.hor).lerp(_warmHor, 0.5 * ik).lerp(SPACE_HOR, sk); scene.fog.color.copy(FOG); scene.fog.near = near; scene.fog.far = far * (1 + 0.5 * ik);
-  SEA.t = (SEA.t ?? 0) + dt; sea.material.bumpMap.offset.set(SEA.t * 0.004, SEA.t * 0.0027);
-  sea.material.bumpScale = 1.2 / (1 + Math.max(0, camera.position.y - SEA.level) / 50);   // from high up the ripples would only shimmer
+  FOG.copy(e.hor); if (pk > 0) FOG.lerp(_photoHor.copy(skyPhoto.hor).multiplyScalar(sg * (e.lum ?? 1)), pk);
+  FOG.lerp(_warmHor, 0.25 * ik).lerp(SPACE_HOR, sk); scene.fog.color.copy(FOG); scene.fog.near = near; scene.fog.far = far * (1 + 0.5 * ik);
+  SEA.t = (SEA.t ?? 0) + dt; sea.material.userData.u.uT.value = SEA.t;
+  sea.material.normalScale.setScalar(0.55 / (1 + Math.max(0, camera.position.y - SEA.level) / 60));   // from high up the ripples would only shimmer
   const gu = grass.material.uniforms; gu.fogNear.value = near; gu.fogFar.value = far;
   renderer.toneMappingExposure = e.exp;
   const li = (0.42 * e.sunI * Math.max(0.03, e.sun.y) + 0.55 * e.hemiI) / LIGHT_REF;
   gu.uLight.value.copy(e.sky).lerp(e.sunCol, 0.5).multiplyScalar(li);
   // wet ground: darker and a little shiny, with puddles on the track
   groundMat.color.setScalar(lerp(1, 0.66, e.wet)); groundMat.roughness = lerp(1, 0.62, e.wet);
+  groundPBR.color.copy(groundMat.color); groundPBR.roughness = groundMat.roughness;
   trackMat.color.set(0x9c8462).multiplyScalar(lerp(1, 0.62, e.wet)); trackMat.roughness = lerp(1, 0.4, e.wet);
   puddleMat.opacity = 0.85 * clamp((e.wet - 0.3) / 0.7, 0, 1);
   rainFx.mat.opacity = 0.55 * e.rain * (1 - sk);
@@ -4660,13 +5363,13 @@ function frame(now = performance.now()) {
   // perf: only touch the DOM when the number changes (rewriting innerHTML every frame forces a style/layout pass)
   const kmh = (Math.abs(camFocus().speed) * 3.6).toFixed(0);
   if (kmh !== hudKmh) { hudKmh = kmh; hudS.innerHTML = `${kmh}<small>km/h</small>`; }
-  renderer.render(scene, camera);
+  drawFrame();
 }
 frame();
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
+  renderer.setSize(innerWidth, innerHeight); post?.composer.setSize(innerWidth, innerHeight);
   dust.mat.uniforms.uScale.value = splash.mat.uniforms.uScale.value = innerHeight;
 });
 
@@ -4674,10 +5377,11 @@ addEventListener('resize', () => {
 const _pp = new V3();
 Object.assign(SU, {
   THREE, mergeGeometries, scene, camera, renderer, clock, MOBILE,
+  scan, scatterLOD,
   gfx: Object.assign(gfx, { grass, sun, GRASS_N, herd }),     // for js/features/perf.js (quality governor, rig batching)
   util: { clamp, lerp, damp, smooth, TAU },
   world: { groundH, colliders, walls, fences, haySpots, roofs, interiors, stallBoxes, places: PLACES, STABLE, TRAIL, COURSE, PONY_ARENA, MEADOW, SKY_START, SPACE, floorH, JOUST, SEA, HOME, ISLE, coastD, baseH, inWater, deepSea },
-  horses, BREEDS, PERSONS, courses: COURSES, buildHorse, buildPerson, newRigState, updateRig, horseOf, poseStanding, score,
+  horses, BREEDS, PERSONS, courses: COURSES, buildHorse, sculptBindPose, SCULPT_BONES, SCULPT, buildPerson, newRigState, updateRig, horseOf, poseStanding, score,
   // where you are standing (on foot) or sitting (riding), in world coordinates
   personPos(out = {}) { const P = player; if (P.mode === 'free' || P.mode === 'toTake') { out.x = P.x; out.z = P.z; } else { P.group.getWorldPosition(_pp); out.x = _pp.x; out.z = _pp.z; } return out; },
   camFocus: () => ({ ...camFocus() }),
@@ -4692,7 +5396,7 @@ Object.defineProperties(SU, {
   course: { get: () => COURSES[courseIdx].key },
 });
 // each feature is a module exporting init(SU); a feature that fails to load never takes the game down with it
-const FEATURES = ['ui', 'galop', 'care', 'safety', 'figures', 'pasture', 'perf', 'multi', 'chrono', 'sky', 'space', 'joust', 'island'];
+const FEATURES = ['ui', 'galop', 'care', 'safety', 'figures', 'pasture', 'perf', 'multi', 'chrono', 'sky', 'space', 'joust', 'island', 'credits'];
 SU.ready = (async () => {
   for (const name of FEATURES) {
     try { const m = await import(`./js/features/${name}.js`); if (m.init) await m.init(SU); SU.features[name] ??= true; }
@@ -4712,7 +5416,7 @@ window.__perf = {
     for (let i = 0; i < n; i++) {
       const t0 = performance.now(); t += dt; stepWorld(dt, t); const t1 = performance.now();
       let q = null; if (gq && i % 10 === 0) { q = gl.createQuery(); gl.beginQuery(gq.TIME_ELAPSED_EXT, q); }
-      renderer.info.reset(); renderer.render(scene, camera);
+      renderer.info.reset(); drawFrame();
       if (q) { gl.endQuery(gq.TIME_ELAPSED_EXT); gpu.push(q); }
       gl.finish(); const t2 = performance.now(); ts.push(t2 - t0); tS.push(t1 - t0); tR.push(t2 - t1);
     }

@@ -6,8 +6,21 @@
 // the rig's own groups (each vertex rigidly bound to the group it hung from), so updateRig animates it unchanged.
 // Two material groups (coat + glossy eyes): 2 draw calls (+2 in the shadow pass) instead of ~41.
 export function makeAnimal(SU, B, detail = 0.6) {
-  const R = SU.buildHorse(B, { tack: false, detail });
+  const R = SU.buildHorse(B, { tack: false, detail, sculpt: true });
+  if (R.sculptMeshes) return sculptLight(R);      // the sculpted body is already one skinned mesh: only clear away what it replaced
   skinMerge(SU, R);
+  return R;
+}
+// a sculpted animal (the same body as the ridden horses): the tube-built skin it hides is thrown away, apart from an empty
+// stand-in that keeps the barrel's curves for care's mud blobs. About six draw calls and 24,000 triangles an animal.
+function sculptLight(R) {
+  for (const o of R.loftSkin) {
+    if (o.parent === R.body && o.geometry.userData && o.geometry.userData.P) { const ud = o.geometry.userData; o.geometry.dispose(); o.geometry = new o.geometry.constructor(); o.geometry.userData = ud; continue; }
+    o.parent?.remove(o); o.geometry.dispose();
+  }
+  R.loftSkin.length = 0;
+  const drawn = []; R.root.traverse(o => { if (o.isMesh && o.visible) drawn.push(o); });
+  R.mesh = { get castShadow() { return drawn[0]?.castShadow; }, set castShadow(v) { for (const o of drawn) o.castShadow = v; } };   // what the shadow LOD switches
   return R;
 }
 export function skinMerge(SU, R) {
