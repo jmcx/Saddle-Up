@@ -98,6 +98,7 @@ export function init(SU) {
       } else if (!held(h) && !(p?.mode === 'toTake' && p.target === h) && atBox(h)) S.girthed = false;
       // dirt from work (and slowly from the straw), feet pick up mud after a few hundred metres
       S.dirt = Math.min(1, S.dirt + dt * (sp > 0.5 ? 0.00075 * sp : 0.00025));
+      if (s.swim) { S.dirt = Math.max(0, S.dirt - dt * 0.08); S.feetClean = true; S.walked = 0; }      // a swim washes a turtle
       S.walked += sp * dt; if (S.walked > 400) S.feetClean = false;
       if (ridden && sp > 0.5) { const t0 = S.tackDirt; S.tackDirt = Math.min(1, S.tackDirt + dt * 0.0006 * sp); if (Math.floor(t0 * 20) !== Math.floor(S.tackDirt * 20)) fx.applyTack(h, S); }
       S.shine = Math.max(0, S.shine - dt);

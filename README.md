@@ -2,7 +2,7 @@
 
 A 3D horse-riding and show-jumping game in a single HTML file, built with [three.js](https://threejs.org/).
 
-Ride one of eleven animals (five horses and ponies, a giraffe, a unicorn and a dragon that fly all the way to space, and an Arabian, a Camargue horse and a zebra who live on an island across the sea) around a ten-fence show-jumping arena or a smaller pony arena, then head out over rolling hills to a cross-country course with a bank and a water jump. Time your jumps to go clear: run into a fence, rock or tree and your horse stops dead.
+Ride one of thirteen animals (five horses and ponies, a giraffe, a unicorn and a dragon that fly all the way to space, and an Arabian, a Camargue horse and a zebra who live on an island across the sea, and two turtles you can dive with) around a ten-fence show-jumping arena or a smaller pony arena, then head out over rolling hills to a cross-country course with a bank and a water jump. Time your jumps to go clear: run into a fence, rock or tree and your horse stops dead.
 
 Back at the yard, a French *ferme équestre*, you look after your horse, ride school figures in the manège, turn horses out to the pré, and revise for the **Galop 1** (the first French riding exam). The yard, the care activities and the Galop 1 trainer are in French.
 
@@ -27,7 +27,8 @@ Then go to http://localhost:8765.
 | ↑ / ↓ | Riding: change gait: rein back, halt, walk, trot, gallop (↓ at a halt steps backwards) |
 | ← / → | Riding: steer |
 | Arrow keys on foot | Hold ↑ to walk forward (tap ↑ twice to run), hold ↓ to step back, ← → turn on the spot |
-| Space | Jump. On the unicorn: hold to fly up, let go to glide down |
+| Space | Jump. On the unicorn: hold to fly up, let go to glide down. On a turtle in the water: hold to swim up |
+| X | On a turtle in the water: hold to dive |
 | E | Get off and lead your horse on foot, get back on, or take the lead of the horse you're standing by (works on the move: the horse pulls up) |
 | Q | Let go of the lead and leave the horse where it stands |
 | F | Do what the prompt at the bottom of the screen says (look after a horse, tighten the girth, choose a figure, sit down and revise…). You can also tap the prompt |
@@ -36,7 +37,7 @@ Then go to http://localhost:8765.
 | T | Time of day: dawn, day, golden hour, dusk |
 | Y | Pick the weather: clear, cloudy, rain, fog (switches to manual weather) |
 | U | Auto weather on/off |
-| C | Change course: show-jumping arena, pony arena, cross-country, stable yard, trail course, sky course, space course, jousting lists, Sun Island, volcano race |
+| C | Change course: show-jumping arena, pony arena, cross-country, stable yard, trail course, sky course, space course, jousting lists, Sun Island, volcano race, coral reef |
 | R | Reset the course and score |
 | M | Sound on/off |
 | Drag / scroll | Orbit and zoom the camera |
@@ -67,7 +68,7 @@ Smaller mounts take quicker, shorter strides and jump lower, so the ponies and t
 You play as one of two riders. Pick them in the panel at the bottom left, or press P:
 
 - **Mélienette:** green jacket, dark hair in a bun.
-- **Nanou:** a bit smaller, blue jacket, blond hair with bangs.
+- **Nanou:** a bit smaller, blue jacket, cherry blonde hair cut in a bob with a straight fringe.
 
 Your rider stays the same size and in the same clothes whichever horse they ride.
 
@@ -110,7 +111,7 @@ The green country you start in is now surrounded by sea, and east of it, across 
 - **Getting there:** fly. Take the unicorn or the dragon, head east past the jousting lists (a signpost on the shore points the
   way, and the red and white lighthouse on the island's cape shows where to aim) and cross the water. A sea wind carries anything
   that flies over open water, so the crossing itself takes a few seconds. Or press C until you reach **Sun Island** to start there.
-- **The sea:** any animal can wade in the shallows, but only wings cross deep water.
+- **The sea:** any animal can wade in the shallows, but only wings and turtles cross deep water.
 - **The ranch:** white walls and red tiles, with an open shelter where the island's three animals live: **Sirocco** the Arabian,
   **Mistral** the Camargue horse and **Zigzag** the zebra. Pick them from the animal list like the others. There is a round
   corral, a well, a wind pump that turns, and a house you can go into.
@@ -119,12 +120,27 @@ The green country you start in is now surrounded by sea, and east of it, across 
     your horse. Fetch what you need from the larder, the fridge, the fruit basket and the vegetable garden outside, mix it, then
     bake or fry it. Take it off the heat while the bar is green for three stars. Then sit down at the table and eat it.
   - **Hot chocolate:** heat the milk, add the chocolate, choose what goes on top, and drink it wherever you like.
-  - **Downstairs:** light the fire, stroke Moka the cat, play the piano (keys 1 to 8), or sit down in any chair.
+  - **Downstairs:** light the fire, stroke Bao the kitten, play the piano (keys 1 to 8), or sit down in any chair.
   - **Upstairs:** read a story in the tent, ride the rocking horse, sleep until morning, and out on the balcony lie in the hammock
     or look through the telescope.
 - **Wildlife:** flamingos in the lagoon, turtles on the west beach, dolphins leaping in the strait and three wild zebras
   grazing under the acacias (gallop at them and they trot away).
 - **From space** you can see both countries and the sea between them.
+
+## The turtles and the coral reef
+
+Two turtles live on the island's south beach: **Noisette**, a giant tortoise, and **Azur**, a sea turtle. Pick them from the animal
+list, or press C until you reach **Coral reef** to start on Azur at the water's edge.
+
+- **Swimming:** walk into the sea and the turtle floats. Hold **X** to dive and **Space** to come up; let go and it stays at that
+  depth. Gaits and steering work as on land. Azur is slow on the sand and fast in the water, Noisette the other way round.
+  Your rider puts on a diving mask and snorkel. To get off, swim back to a beach.
+- **The reef** lies just south of the beach, and you can see it through the water from above: coral gardens, a kelp forest, shoals of fish that
+  dart out of your way, rays, jellyfish and a whale that sings.
+- **Five places to find:** the coral garden, a shipwreck (swim in through the hole in her side: there is a treasure chest in the hold, F opens it),
+  the temple of the great turtle, the giant kelp forest and the blue hole with its crystals.
+- **Twelve pearls** in giant clams. Find them all and the stone turtle wakes, and your turtles wear a string of pearls. What you
+  have found is kept for next time.
 
 ## Jousting
 

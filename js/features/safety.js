@@ -41,7 +41,7 @@ export function init(SU) {
     return inner ? 2 : outer ? 1 : 0;
   }
   function calm(w) { if (w.alerted) { w.s.alertGoal = 0; w.alerted = false; } w.inT = 0; }
-  const canKick = (w) => { const s = w.s; return w.cool <= 0 && !s.kick && !s.jump && !s.rear && !(s.stun > 0) && Math.abs(s.speed) <= WALK * (w.B.speed ?? 1); };
+  const canKick = (w) => { const s = w.s; return !w.B.swims && w.cool <= 0 && !s.kick && !s.jump && !s.rear && !(s.stun > 0) && Math.abs(s.speed) <= WALK * (w.B.speed ?? 1); };
 
   let seq = null, lastWarn = -99, clock = 0;
 

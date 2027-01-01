@@ -75,8 +75,8 @@ export function makeLook(SU) {
   function applyDirt(h, S, camPos) {
     let fx = dirtFx.get(h.R);
     if (!fx) {
-      const coat = h.R.mats[0];
-      fx = { mud: blobs(h.R), coat, sheen: coat.sheen ?? 0, last: -1 };
+      const coat = h.R.turtle ? h.R.turtle.T.children[0].material : h.R.mats[0];      // (a turtle's shell gets dusty; the mud patches are shaped for a horse)
+      fx = { mud: h.R.turtle ? null : blobs(h.R), coat, sheen: coat.sheen ?? 0, last: -1 };
       dirtFx.set(h.R, fx);
     }
     const dirt = S.dirt, far = camPos && h.R.root.position.distanceTo(camPos) > 70;
