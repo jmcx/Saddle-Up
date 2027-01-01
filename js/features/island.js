@@ -137,7 +137,7 @@ export function init(SU) {
 
   // ------------------------------------------------------------------ the lighthouse on the west cape, and a signpost on the home shore
   const light = (() => {
-    const a = Math.PI + 0.42; let r = 60; while (isleD(I.x + Math.cos(a) * r, I.z + Math.sin(a) * r) > 16 && r < 200) r += 1;
+    const a = Math.PI + 0.42; let r = 60; while (isleD(I.x + Math.cos(a) * r, I.z + Math.sin(a) * r) > 16 && r < 300) r += 1;
     const x = I.x + Math.cos(a) * r, z = I.z + Math.sin(a) * r, y = W.baseH(x, z), P = [], add = put(P, [C.red, 0xf6f1e6]);
     add(cyl(2.3, 2.6, 1.2, 18), C.stone, 0, 0.6, 0);
     for (let i = 0; i < 5; i++) add(cyl(1.75 - (i + 1) * 0.17, 1.75 - i * 0.17, 2.6, 18), i % 2 ? C.red : 0xf6f1e6, 0, 2.5 + i * 2.6, 0);
@@ -170,8 +170,8 @@ export function init(SU) {
     const im = new THREE.InstancedMesh(geo, mat, n); im.castShadow = true; im.receiveShadow = true;
     let i = 0, tries = 0;
     while (i < n && tries++ < n * 400) {
-      const x = I.x + rnd(-170, 170), z = I.z + rnd(-170, 170);
-      if (!ok(x, z, isleD(x, z)) || !clearOfTrack(x, z)) continue;
+      const x = I.x + rnd(-250, 250), z = I.z + rnd(-250, 250);
+      if (!ok(x, z, isleD(x, z)) || !clearOfTrack(x, z) || W.trackD(x, z) < 10) continue;
       const k = rnd(k0, k1), y = W.baseH(x, z);
       q.setFromEuler(eu.set(rnd(-tilt, tilt), rnd(TAU), rnd(-tilt, tilt)));
       im.setMatrixAt(i, m4.compose(v.set(x, y - sink * k, z), q, sc.set(k, k * rnd(0.9, 1.15), k)));
@@ -215,7 +215,7 @@ export function init(SU) {
     for (let k = 0; k < 3; k++) P.push(paint(at(ball(0.15, 7, 5), lean(H) + Math.cos(k * 2.1) * 0.22, H - 0.28, Math.sin(k * 2.1) * 0.22), 0x5a3f26));
     return mergeGeometries(P);
   })();
-  const palms = scatter(palmGeo, leafy, 58, (x, z, d) => ((d > 9 && d < 34) || (dLagoon(x, z) > I.lagoon.r + 5 && dLagoon(x, z) < I.lagoon.r + 16) || (dFarm(x, z) > I.farm.r && dFarm(x, z) < I.farm.r + 12 && rnd() < 0.3)) && dFarm(x, z) > I.farm.r - 1 && dHill(x, z) > 30, { k0: 0.75, k1: 1.3, r: 0.3 });
+  const palms = scatter(palmGeo, leafy, 110, (x, z, d) => ((d > 9 && d < 34) || (dLagoon(x, z) > I.lagoon.r + 5 && dLagoon(x, z) < I.lagoon.r + 16) || (dFarm(x, z) > I.farm.r && dFarm(x, z) < I.farm.r + 12 && rnd() < 0.3)) && dFarm(x, z) > I.farm.r - 1 && dHill(x, z) > 84, { k0: 0.75, k1: 1.3, r: 0.3 });
   // (modelled: a coconut palm with real leaflets, tools/build_palm.py; its bark is a Poly Haven scan)
   later('palms', Promise.all([scan.load(P_ + 'palm_hi.glb'), scan.load(P_ + 'palm_lo.glb')]).then(([hi, lo]) => {
     const trunk = scan.bark(P_ + 'palm_trunk'); for (const k of ['map', 'normalMap', 'roughnessMap']) trunk[k].wrapS = trunk[k].wrapT = THREE.RepeatWrapping;
@@ -237,7 +237,7 @@ export function init(SU) {
     }
     return mergeGeometries(P);
   })();
-  const acacias = scatter(acaciaGeo, leafy, 26, (x, z, d) => d > 36 && dFarm(x, z) > I.farm.r + 8 && dLagoon(x, z) > I.lagoon.r + 14 && dHill(x, z) > 34, { k0: 0.8, k1: 1.35, r: 0.3 });
+  const acacias = scatter(acaciaGeo, leafy, 52, (x, z, d) => d > 36 && dFarm(x, z) > I.farm.r + 8 && dLagoon(x, z) > I.lagoon.r + 14 && dHill(x, z) > 86, { k0: 0.8, k1: 1.35, r: 0.3 });
   later('island trees', Promise.all([scan.load(P_ + 'islandtree_hi.glb'), scan.load(P_ + 'islandtree_lo.glb')]).then(([hi, lo]) => {
     const L = scan.leaves(P_ + 'islandtree_leaves.png'), bark = scan.bark(P_ + 'islandtree_trunk');
     swap(acacias, 1.9, [
@@ -254,7 +254,7 @@ export function init(SU) {
     }
     return mergeGeometries(P);
   })();
-  const cacti = scatter(cactusGeo, baked, 44, (x, z, d) => d > 14 && dFarm(x, z) > I.farm.r + 3 && dLagoon(x, z) > I.lagoon.r + 8 && W.baseH(x, z) < 13, { k0: 0.6, k1: 1.5, r: 0.3, sink: 0.05 });
+  const cacti = scatter(cactusGeo, baked, 70, (x, z, d) => d > 14 && dFarm(x, z) > I.farm.r + 3 && dLagoon(x, z) > I.lagoon.r + 8 && W.baseH(x, z) < 13, { k0: 0.6, k1: 1.5, r: 0.3, sink: 0.05 });
   // (scanned: quiver trees, the tree aloes of dry country)
   later('quiver trees', Promise.all([scan.load(P_ + 'quiver_hi.glb'), scan.load(P_ + 'quiver_lo.glb')]).then(([hi, lo]) => {
     const trunk = scan.bark(P_ + 'quiver_trunk'), leaf = new THREE.MeshStandardMaterial({ map: scan.tex(P_ + 'quiver_leaf_diff.jpg', true), normalMap: scan.tex(P_ + 'quiver_leaf_nor_gl.jpg'), roughness: 0.6, side: THREE.DoubleSide });
@@ -262,11 +262,11 @@ export function init(SU) {
   }));
   // red rocks, most of them on and around the hill
   const rockGeo = (() => { const g = ball(1, 8, 6), p = g.attributes.position; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const k = 0.78 + 0.34 * Math.sin(v.x * 3.3 + v.y * 2.1) * Math.sin(v.z * 2.9 + v.x); p.setXYZ(i, v.x * k, v.y * k * 0.62, v.z * k); } g.computeVertexNormals(); return paint(g, 0xa56f52, (x, y) => 0.75 + 0.25 * clamp(y + 0.5, 0, 1)); })();
-  const redRocks = scatter(rockGeo, baked, 70, (x, z, d) => d > 2 && dFarm(x, z) > I.farm.r + 2 && dLagoon(x, z) > I.lagoon.r + 2 && (dHill(x, z) < 52 || rnd() < 0.18), { k0: 0.35, k1: 1.9, r: 0.8, h: 0.55, type: 'rock', sink: 0.25, tilt: 0.25, hue: 0.12 });
+  const redRocks = scatter(rockGeo, baked, 130, (x, z, d) => d > 2 && dFarm(x, z) > I.farm.r + 2 && dLagoon(x, z) > I.lagoon.r + 2 && (dHill(x, z) < 96 || rnd() < 0.12), { k0: 0.35, k1: 1.9, r: 0.8, h: 0.55, type: 'rock', sink: 0.25, tilt: 0.25, hue: 0.12 });
   later('boulders', scan.load(P_ + 'boulder_hi.glb').then((b) => swap(redRocks, 0.6, [{ geo: b.body, mat: scan.rock(P_ + 'boulder'), tint: [1.08, 0.95, 0.86] }], -0.3)));     // set a little into the ground
   // tufts of dry bush
   const bushGeo = (() => { const P = []; for (let k = 0; k < 5; k++) { const g = ball(rnd(0.3, 0.5), 7, 5); g.scale(1, 0.7, 1); P.push(paint(at(g, rnd(-0.4, 0.4), 0.28, rnd(-0.4, 0.4)), k % 2 ? 0x8f8a45 : 0xa39a52, (x, y) => 0.7 + 0.5 * clamp(y, 0, 0.6))); } return mergeGeometries(P); })();
-  const bushes = scatter(bushGeo, baked, 90, (x, z, d) => d > 12 && dFarm(x, z) > I.farm.r + 1 && dLagoon(x, z) > I.lagoon.r + 5, { k0: 0.7, k1: 1.6, sink: 0.05 });
+  const bushes = scatter(bushGeo, baked, 190, (x, z, d) => d > 12 && dFarm(x, z) > I.farm.r + 1 && dLagoon(x, z) > I.lagoon.r + 5, { k0: 0.7, k1: 1.6, sink: 0.05 });
 
   later('bushes', scan.load(P_ + 'bush_hi.glb').then((b) => {
     const L = scan.leaves(P_ + 'bush.png', 0.3), stem = new THREE.MeshStandardMaterial({ map: L.map, roughness: 0.9 });
@@ -321,7 +321,7 @@ export function init(SU) {
   {
     // points on the wet sand of the west shore, found by walking out from the land
     for (let i = 0; i < 4; i++) {
-      const a = Math.PI + (i - 1.5) * 0.16 - 0.1; let r = 80; while (W.baseH(I.x + Math.cos(a) * r, I.z + Math.sin(a) * r) > SEA.level + 0.75 && r < 200) r += 0.5;
+      const a = Math.PI + (i - 1.5) * 0.16 - 0.1; let r = 140; while (W.baseH(I.x + Math.cos(a) * r, I.z + Math.sin(a) * r) > SEA.level + 0.75 && r < 300) r += 0.5;
       beach.push({ a, r, t: rnd(TAU), dir: i % 2 ? 1 : -1 });
     }
   }
@@ -335,7 +335,7 @@ export function init(SU) {
     turtles.instanceMatrix.needsUpdate = true; turtles.computeBoundingSphere();
   };
   placeTurtles(0);
-  SU.onUpdate(placeTurtles, { near: { x: I.x - 120, z: I.z, r: 90 }, hz: 10 });
+  SU.onUpdate(placeTurtles, { near: { x: I.x - 190, z: I.z, r: 90 }, hz: 10 });
 
   // ------------------------------------------------------------------ dolphins leaping in the strait
   const dolphinGeo = (() => {
@@ -374,14 +374,14 @@ export function init(SU) {
   const ZB = SU.BREEDS.find(b => b.kind === 'Zebra');
   const herd = [];
   if (ZB) {
-    const HX0 = I.x + 52, HZ0 = I.z + 6;
+    const HX0 = I.x - 26, HZ0 = I.z + 62;
     [[1, 0, 0], [0.94, 5, 3], [0.6, 3, -4]].forEach(([k, ox, oz], i) => {
       const B = k === 1 ? ZB : { ...ZB, S: ZB.S * k, headS: ZB.headS * (k < 0.8 ? 1.12 : 1), neckL: ZB.neckL * (k < 0.8 ? 0.9 : 1) };
       const R = makeAnimal(SU, B, 0.5), s = SU.newRigState(HX0 + ox, HZ0 + oz, rnd(TAU));
       scene.add(R.root); R.root.visible = false;
       herd.push({ R, s, B, tx: s.x, tz: s.z, wait: 4 + i * 5, ctl: { target: 0, turnIn: 0, player: false, vol: 0 } });
     });
-    const okSpot = (x, z) => isleD(x, z) > 30 && dFarm(x, z) > I.farm.r + 10 && dHill(x, z) > 36 && dLagoon(x, z) > I.lagoon.r + 12;
+    const okSpot = (x, z) => isleD(x, z) > 30 && dFarm(x, z) > I.farm.r + 10 && dHill(x, z) > 84 && W.trackD(x, z) > 9 && dLagoon(x, z) > I.lagoon.r + 12;
     SU.onUpdate((dt, time) => {
       const F = SU.camFocus();
       for (const h of herd) {
@@ -407,7 +407,7 @@ export function init(SU) {
     const F = SU.camFocus(), on = isleD(F.x, F.z) > 4 && F.rootY - W.groundH(F.x, F.z) < 6;
     if (on && !ashore && performance.now() - told > 60000) { told = performance.now(); SU.toast('Bienvenue sur l’île du Soleil !', 'good'); }
     ashore = on;
-  }, { near: { x: I.x, z: I.z, r: 220 }, hz: 4 });
+  }, { near: { x: I.x, z: I.z, r: 320 }, hz: 4 });
 
   SU.features.island = { herd, flock, pod, lighthouse: light, strait: STRAIT, ranch: { x: FX, y: FY, z: FZ } };
 }

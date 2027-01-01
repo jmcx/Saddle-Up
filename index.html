@@ -208,7 +208,7 @@ const FOG = new THREE.Color(0xc9d6e0);
 scene.background = FOG;
 scene.fog = new THREE.Fog(FOG, 40, 320);
 
-const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 1500);
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 6500);
 
 // ---- finishing: the picture is drawn into a buffer, then given contact shading (corners, creases and the ground under things
 // darken a little: N8AO, CC0, js/vendor), a faint glow round the brightest highlights, and only then its tones and colours.
@@ -381,8 +381,10 @@ const SEA = { level: -5.2, bed: -13, wade: 0.5 };
 const SHORE_IN = 25, SHORE_OUT = 45;
 const HOME = { x: -45, z: -30, r: 265, a3: 0.09, p3: 4.5, a5: 0.05, p5: 3 };
 // the island east of the strait (js/features/island.js builds everything on it). hill, farm, lagoon: metres from its centre
-const ISLE = { x: 430, z: 20, r: 135, a3: 0.08, p3: 0.4, a5: 0.05, p5: 2.2, k: 0,
-  hill: { x: 28, z: 74, r: 27, h: 17 }, farm: { x: -14, z: -8, r: 36, y: 2 }, lagoon: { x: 40, z: -66, r: 21 }, start: { x: -84, z: 2, yaw: Math.PI / 2 } };
+const ISLE = { x: 505, z: 20, r: 205, a3: 0.08, p3: 0.4, a5: 0.05, p5: 2.2, k: 0,
+  hill: { x: 75, z: 35, r: 84, h: 82, rim: 15, pit: 17 }, farm: { x: -82, z: -8, r: 36, y: 2 }, lagoon: { x: -10, z: -126, r: 26 }, start: { x: -148, z: 2, yaw: Math.PI / 2 } };
+// the island's racetrack, a loop round and through the volcano (js/features/race.js): x, z from the island's centre and the height of the track there
+const RACE = { half: 5, pts: [[-140, -42, 1.7], [-118, -76, 2], [-70, -90, 2.5], [-18, -82, 2.2], [35, -92, 2.5], [85, -78, 5], [120, -38, 12], [129, 10, 20], [124, 58, 22], [95, 90, 17], [48, 86, 11.5], [8, 100, 7], [-42, 122, 3.5], [-98, 108, 2.5], [-138, 66, 2], [-161, 22, 0.6], [-160, -12, 0.8]] };
 const coastD = (C, x, z) => { const dx = x - C.x, dz = z - C.z, a = Math.atan2(dz, dx); return C.r * (1 + C.a3 * Math.sin(3 * a + C.p3) + C.a5 * Math.sin(5 * a + C.p5)) - Math.hypot(dx, dz); };
 const shoreK = (d) => sstep(-SHORE_OUT, SHORE_IN, d);
 HOME.inner2 = (HOME.r * (1 - HOME.a3 - HOME.a5) - SHORE_IN) ** 2;   // closer to the middle than this is never near the shore
@@ -391,14 +393,49 @@ function hillsH(x, z) {
   return 2.4 * Math.sin(x * 0.021 + 1.3) * Math.sin(z * 0.017 + 0.4) + 1.2 * Math.sin(x * 0.043 + z * 0.029 + 0.7) + 0.45 * Math.sin(x * 0.093 + 2.1) * Math.cos(z * 0.081 + 0.3);
 }
 function arenaMask(x, z) { return sstep(1.2, 1.9, Math.hypot((x - COURSE.cx) / COURSE.rx, (z - COURSE.cz) / COURSE.rz)); }
-// the island's own ground: low dry hills, one rocky hill, the levelled farm and a lagoon that dips just under the sea
+// the island's own ground: low dry hills, the volcano, the levelled farm, a lagoon that dips just under the sea, and the racetrack
+// levelled into all of it. It is worked out once, at the corners of the ground mesh's own cells, so hooves stand exactly on what you see.
+const ISLE_MAP = { x0: 220, z0: -260, d: 2.5, nx: 233, nz: 225, h: null, track: null };
+const volcanoH = (lx, lz) => {
+  const V = ISLE.hill, dx = lx - V.x, dz = lz - V.z, a = Math.atan2(dz, dx), d = Math.hypot(dx, dz) * (1 + 0.07 * Math.sin(3 * a + 1) + 0.04 * Math.sin(7 * a));
+  if (d > V.r) return 0;
+  const u = (d - V.rim) / (V.r - V.rim);
+  if (u < 0) return lerp(V.h - V.pit, V.h, sstep(0.35, 1, d / V.rim)) + 2 * Math.sin(3 * a);                          // the crater
+  return (V.h + 2 * Math.sin(3 * a) * (1 - u)) * Math.pow(1 - u, 1.55) - 5 * Math.sin(Math.PI * Math.min(1, u * 1.1)) * (0.5 + 0.5 * Math.sin(a * 15 + 3 * Math.sin(u * 5 + a * 2))) + 3.4 * (1 - u) * (noise3(lx * 0.16, 2.2, lz * 0.16) + 0.5 * noise3(lx * 0.37, 5.1, lz * 0.37));   // the flanks, cut by gullies
+};
 function isleH(x, z) {
   const I = ISLE, lx = x - I.x, lz = z - I.z;
   let h = 1.5 + 1.4 * Math.sin(x * 0.034 + 0.6) * Math.sin(z * 0.029 + 1.9) + 0.6 * Math.sin(x * 0.071 + z * 0.053);
-  const dh = Math.hypot(lx - I.hill.x, lz - I.hill.z); h += I.hill.h * Math.exp(-dh * dh / (2 * I.hill.r * I.hill.r));
+  h += volcanoH(lx, lz);
   h = lerp(h, I.farm.y, 1 - sstep(I.farm.r, I.farm.r + 22, Math.hypot(lx - I.farm.x, lz - I.farm.z)));
   return lerp(h, SEA.level - 0.42, 1 - sstep(I.lagoon.r - 9, I.lagoon.r + 3, Math.hypot(lx - I.lagoon.x, lz - I.lagoon.z)));
 }
+function buildIsleMap() {
+  const M = ISLE_MAP, N = M.nx * M.nz, curve = RACE.curve = new THREE.CatmullRomCurve3(RACE.pts.map(([x, z, y]) => new V3(ISLE.x + x, y, ISLE.z + z)), true, 'centripetal');
+  curve.arcLengthDivisions = 1200; RACE.length = curve.getLength();
+  M.h = new Float32Array(N); M.track = new Float32Array(N).fill(99); const near = new Float32Array(N), S = Math.ceil(RACE.length);
+  for (let i = 0; i < S; i++) {
+    const p = curve.getPointAt(i / S), cx = Math.round((p.x - M.x0) / M.d), cz = Math.round((p.z - M.z0) / M.d);
+    for (let iz = Math.max(0, cz - 8); iz <= Math.min(M.nz - 1, cz + 8); iz++) for (let ix = Math.max(0, cx - 8); ix <= Math.min(M.nx - 1, cx + 8); ix++) {
+      const d = Math.hypot(M.x0 + ix * M.d - p.x, M.z0 + iz * M.d - p.z), k = iz * M.nx + ix;
+      if (d < M.track[k]) { M.track[k] = d; near[k] = p.y; }
+    }
+  }
+  for (let iz = 0, k = 0; iz < M.nz; iz++) for (let ix = 0; ix < M.nx; ix++, k++) {
+    const x = M.x0 + ix * M.d, z = M.z0 + iz * M.d, s = shoreK(coastD(ISLE, x, z));
+    let h = s > 0 ? lerp(SEA.bed, isleH(x, z), s) : SEA.bed;
+    if (M.track[k] < 20) h = lerp(h, near[k], 1 - sstep(RACE.half + 3.6, RACE.half + 8.5, M.track[k]));
+    M.h[k] = h;
+  }
+}
+// a value of the island's map at (x, z), across the same triangles the ground mesh is made of (off is returned outside it)
+function isleMapAt(A, x, z, off) {
+  const M = ISLE_MAP, u = (x - M.x0) / M.d, v = (z - M.z0) / M.d, ix = Math.floor(u), iz = Math.floor(v);
+  if (ix < 0 || iz < 0 || ix >= M.nx - 1 || iz >= M.nz - 1) return off;
+  const fx = u - ix, fz = v - iz, k = iz * M.nx + ix, b = A[k + M.nx], d = A[k + 1];
+  return fx + fz < 1 ? A[k] + (d - A[k]) * fx + (b - A[k]) * fz : A[k + M.nx + 1] + (b - A[k + M.nx + 1]) * (1 - fx) + (d - A[k + M.nx + 1]) * (1 - fz);
+}
+const trackD = (x, z) => isleMapAt(ISLE_MAP.track, x, z, 99);   // metres from the middle of the racetrack (99: nowhere near)
 // what the ground mesh shows: a country's own ground inland, running down to the sea bed at its shore
 function baseH(x, z) {
   const hx = x - HOME.x, hz = z - HOME.z;
@@ -406,8 +443,7 @@ function baseH(x, z) {
   const dH = coastD(HOME, x, z);
   if (dH >= SHORE_IN) return homeH(x, z);
   const sH = shoreK(dH); if (sH > 0) return lerp(SEA.bed, homeH(x, z), sH);
-  const sI = shoreK(coastD(ISLE, x, z));
-  return sI > 0 ? lerp(SEA.bed, isleH(x, z), sI) : SEA.bed;
+  return isleMapAt(ISLE_MAP.h, x, z, SEA.bed);
 }
 // the home country: rolling ground + levelled spots + pond basin (no bank)
 function homeH(x, z) {
@@ -432,6 +468,7 @@ function seesawTop(x, z) {
 function groundH(x, z) { return Math.max(baseH(x, z) + BANK.h * bankMask(x, z), seesawTop(x, z), SEA.level - SEA.wade); }
 function inWater(x, z) { return Math.hypot(x - POND.x, z - POND.z) < POND.r - 1.2 || baseH(x, z) < SEA.level - 0.12; }
 const deepSea = (x, z) => baseH(x, z) < SEA.level - SEA.wade - 0.6;
+buildIsleMap();
 // level each flat spot at whatever height the ground had there before it
 FLATS.forEach((f, i) => {
   let h = hillsH(f.x, f.z) * arenaMask(f.x, f.z);
@@ -463,29 +500,21 @@ const TERRAIN_GLSL = (() => {
     float coastD(vec2 p, vec2 c, float r, vec4 w){ vec2 d = p - c; float a = atan(d.y, d.x); return r * (1.0 + w.x * sin(3.0 * a + w.y) + w.z * sin(5.0 * a + w.w)) - length(d); }
     float homeD(vec2 p){ return coastD(p, vec2(${n(HOME.x)}, ${n(HOME.z)}), ${n(HOME.r)}, vec4(${n(HOME.a3)}, ${n(HOME.p3)}, ${n(HOME.a5)}, ${n(HOME.p5)})); }
     float isleD(vec2 p){ return coastD(p, vec2(${n(ISLE.x)}, ${n(ISLE.z)}), ${n(ISLE.r)}, vec4(${n(ISLE.a3)}, ${n(ISLE.p3)}, ${n(ISLE.a5)}, ${n(ISLE.p5)})); }
-    float isleH(vec2 p){
-      vec2 l = p - vec2(${n(ISLE.x)}, ${n(ISLE.z)});
-      float h = 1.5 + 1.4*sin(p.x*0.034+0.6)*sin(p.y*0.029+1.9) + 0.6*sin(p.x*0.071+p.y*0.053);
-      float dh = length(l - vec2(${n(ISLE.hill.x)}, ${n(ISLE.hill.z)})); h += ${n(ISLE.hill.h)} * exp(-dh * dh / ${n(2 * ISLE.hill.r * ISLE.hill.r)});
-      h = mix(h, ${n(ISLE.farm.y)}, 1.0 - smoothstep(${n(ISLE.farm.r)}, ${n(ISLE.farm.r + 22)}, length(l - vec2(${n(ISLE.farm.x)}, ${n(ISLE.farm.z)}))));
-      return mix(h, ${n(SEA.level - 0.42)}, 1.0 - smoothstep(${n(ISLE.lagoon.r - 9)}, ${n(ISLE.lagoon.r + 3)}, length(l - vec2(${n(ISLE.lagoon.x)}, ${n(ISLE.lagoon.z)}))));
-    }
+    uniform sampler2D uIsle;   // the island: r its height, g how much grass grows there
+    vec2 isleMap(vec2 p){ return texture2D(uIsle, ((p - vec2(${n(ISLE_MAP.x0)}, ${n(ISLE_MAP.z0)})) / ${n(ISLE_MAP.d)} + 0.5) / vec2(${n(ISLE_MAP.nx)}, ${n(ISLE_MAP.nz)})).rg; }
     bool inland(vec2 p){ vec2 d = p - vec2(${n(HOME.x)}, ${n(HOME.z)}); return dot(d, d) < ${n(HOME.inner2)}; }   // well inside the home country: skip the shore maths
     float terrainH(vec2 p){
       if (inland(p)) return homeH(p);
       float dH = homeD(p);
       if (dH >= ${n(SHORE_IN)}) return homeH(p);
       float sH = smoothstep(${n(-SHORE_OUT)}, ${n(SHORE_IN)}, dH); if (sH > 0.0) return mix(${n(SEA.bed)}, homeH(p), sH);
-      float sI = smoothstep(${n(-SHORE_OUT)}, ${n(SHORE_IN)}, isleD(p));
-      return sI > 0.0 ? mix(${n(SEA.bed)}, isleH(p), sI) : ${n(SEA.bed)};
+      return isleMap(p).r;
     }
     // x: how much grass grows here (none on the beaches, in the sea, on the island's farm yard, rocky hill and lagoon) · y: 1 on the island
     vec2 landFade(vec2 p){
       if (inland(p)) return vec2(1.0, 0.0);
-      float dI = isleD(p); vec2 l = p - vec2(${n(ISLE.x)}, ${n(ISLE.z)});
-      float isle = smoothstep(3.0, 10.0, dI) * smoothstep(${n(ISLE.farm.r - 6)}, ${n(ISLE.farm.r + 4)}, length(l - vec2(${n(ISLE.farm.x)}, ${n(ISLE.farm.z)})))
-        * smoothstep(${n(ISLE.hill.r * 0.8)}, ${n(ISLE.hill.r * 1.5)}, length(l - vec2(${n(ISLE.hill.x)}, ${n(ISLE.hill.z)}))) * smoothstep(${n(ISLE.lagoon.r + 4)}, ${n(ISLE.lagoon.r + 10)}, length(l - vec2(${n(ISLE.lagoon.x)}, ${n(ISLE.lagoon.z)})));
-      return vec2(max(smoothstep(3.0, 10.0, homeD(p)), isle * 0.6), step(-20.0, dI));
+      float dI = isleD(p);
+      return vec2(max(smoothstep(3.0, 10.0, homeD(p)), dI > -20.0 ? isleMap(p).g : 0.0), step(-20.0, dI));
     }
     float pondFade(vec2 p){ return smoothstep(${n(POND.r - 1.5)}, ${n(POND.r + 0.3)}, length(p - vec2(${n(POND.x)}, ${n(POND.z)}))); }
     // no grass on the stable yard's hard-standing
@@ -584,19 +613,20 @@ const groundPBR = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 })
 const groundTint = (() => {
   const c = new THREE.Color(), m = new THREE.Color(), sand = new THREE.Color(0xd9c796), wetSand = new THREE.Color(0xbfe0c0), deep = new THREE.Color(0x244a52),
     dry = new THREE.Color(0xb59a52), red = new THREE.Color(0xa8623a), yard = new THREE.Color(0xc9ad7c), rock = new THREE.Color(0x8d6f5a),
-    mWet = new THREE.Color(0.8, 0.98, 0.9), mDeep = new THREE.Color(0.22, 0.42, 0.48), mYard = new THREE.Color(1.18, 1.12, 1.02), mRock = new THREE.Color(0.7, 0.62, 0.6), mDry = new THREE.Color(1.05, 0.98, 0.8);
+    mWet = new THREE.Color(0.8, 0.98, 0.9), mDeep = new THREE.Color(0.22, 0.42, 0.48), mYard = new THREE.Color(1.18, 1.12, 1.02), mRock = new THREE.Color(0.7, 0.62, 0.6), mDry = new THREE.Color(1.05, 0.98, 0.8), mTrack = new THREE.Color(1.12, 0.98, 0.78);
   return (x, z, h, out, mix, o) => {
     let a = 0, wG = 1, wS = 0, wD = 0, wR = 0; c.setRGB(1, 1, 1); m.setRGB(1, 1, 1);
     const dI = coastD(ISLE, x, z);
     if (dI > -SHORE_OUT) {
       const I = ISLE, lx = x - I.x, lz = z - I.z;
-      const kr = sstep(0.15, 0.6, noise3(x * 0.045, 1.3, z * 0.05) + 0.3 * noise3(x * 0.19, 2.1, z * 0.17)) * 0.8, ky = 1 - sstep(I.farm.r - 6, I.farm.r + 6, Math.hypot(lx - I.farm.x, lz - I.farm.z)), kk = sstep(4.5, 9, h) * 0.9;
+      const kr = sstep(0.15, 0.6, noise3(x * 0.045, 1.3, z * 0.05) + 0.3 * noise3(x * 0.19, 2.1, z * 0.17)) * 0.8, ky = 1 - sstep(I.farm.r - 6, I.farm.r + 6, Math.hypot(lx - I.farm.x, lz - I.farm.z)), lava = volcanoH(lx, lz), kk = sstep(3, 12, lava) * 0.95, kt = 1 - sstep(RACE.half - 0.8, RACE.half + 1.4, trackD(x, z)), dark = lerp(1, 0.5, sstep(20, 70, lava) * (0.6 + 0.4 * noise3(x * 0.09, 3.3, z * 0.09)));
       c.copy(dry).lerp(red, kr).lerp(yard, ky).lerp(rock, kk);
       a = 0.86;
-      wG = 0; wR = kr * (1 - ky) + kk * 0.6; wD = 1 - wR; m.copy(mDry).lerp(mYard, ky).lerp(mRock, kk);
+      wG = 0; wR = kr * (1 - ky) + kk * 0.6; wD = 1 - wR; m.copy(mDry).lerp(mYard, ky).lerp(mRock, kk); if (kk > 0) m.multiplyScalar(dark);
+      if (kt > 0) { c.lerp(sand, kt); m.lerp(mTrack, kt); wR *= 1 - kt; wD *= 1 - kt; wS = kt; }   // the racetrack: raked pale sand
     }
     const b = 1 - sstep(SEA.level + 0.7, SEA.level + 2.2, h);                 // beach
-    if (b > 0) { c.lerp(sand, b); a = Math.max(a, b); wG *= 1 - b; wD *= 1 - b; wR *= 1 - b; wS = b; m.lerp(_one, b); }
+    if (b > 0) { c.lerp(sand, b); a = Math.max(a, b); wG *= 1 - b; wD *= 1 - b; wR *= 1 - b; wS = Math.max(wS, b); m.lerp(_one, b); }
     if (h < SEA.level + 0.1) { const k1 = sstep(0.1, -0.9, h - SEA.level), k2 = sstep(-0.8, -6, h - SEA.level); c.lerp(wetSand, k1).lerp(deep, k2); m.lerp(mWet, k1).lerp(mDeep, k2); }
     out[o] = c.r; out[o + 1] = c.g; out[o + 2] = c.b; out[o + 3] = a;
     mix[o] = wG; mix[o + 1] = wS; mix[o + 2] = wD; mix[o + 3] = wR;
@@ -608,12 +638,12 @@ const ground = (() => {
   // perf: the same 2.5 m grid as before over the middle 840 m (every place you can ride is within ~210 m of the centre), then
   // 10 m cells out to the edge, where the ground is 200 m+ away and mostly fog: 340k triangles instead of 819k, same look
   // (the fine grid runs on east over the strait and the island; everything past the shores is sea bed)
-  const FINE = 420, FINE_E = 590, STEP = GROUND_SIZE / GROUND_SEG, COARSE = 10, H = GROUND_SIZE / 2, c = [], cx = [];
+  const FINE = 420, FINE_E = 790, STEP = GROUND_SIZE / GROUND_SEG, COARSE = 10, H = GROUND_SIZE / 2, c = [], cx = [];
   for (let x = -H; x < -FINE; x += COARSE) { c.push(x); cx.push(x); }
   for (let x = -FINE; x < FINE; x += STEP) c.push(x);
   for (let x = -FINE; x < FINE_E; x += STEP) cx.push(x);
   for (let x = FINE; x <= H; x += COARSE) c.push(x);
-  for (let x = FINE_E; x <= H + 200; x += COARSE) cx.push(x);
+  for (let x = FINE_E; x <= H + 300; x += COARSE) cx.push(x);
   const nx = cx.length - 1, n = c.length - 1, g = new THREE.PlaneGeometry(1, 1, nx, n);
   const pa = g.attributes.position, uv = g.attributes.uv, tint = new Float32Array(pa.count * 4), mix4 = new Float32Array(pa.count * 4);
   tint.m = new Float32Array(pa.count * 4);                       // the scanned ground's multiplier
@@ -647,10 +677,23 @@ const sea = (() => {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(7000, 7000).rotateX(-Math.PI / 2), mat);
   m.position.set(200, SEA.level, 0); m.renderOrder = -1;
   scene.add(m);
+  // dark water under the sheet, further out than the sea bed is modelled
+  const deep = new THREE.Mesh(new THREE.PlaneGeometry(7000, 7000).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x0b2a33, roughness: 1 })); deep.position.set(200, SEA.bed - 0.6, 0); scene.add(deep);
   return m;
 })();
 
 // ---------------------------------------------------------------- infinite grass blades (wrapped around a moving centre)
+function isleTexture() {
+  const M = ISLE_MAP, I = ISLE, a = new Uint16Array(M.nx * M.nz * 2), half = THREE.DataUtils.toHalfFloat;
+  for (let iz = 0, k = 0; iz < M.nz; iz++) for (let ix = 0; ix < M.nx; ix++, k++) {
+    const x = M.x0 + ix * M.d, z = M.z0 + iz * M.d, lx = x - I.x, lz = z - I.z;
+    const g = sstep(3, 10, coastD(I, x, z)) * sstep(I.farm.r - 6, I.farm.r + 4, Math.hypot(lx - I.farm.x, lz - I.farm.z)) * sstep(I.lagoon.r + 4, I.lagoon.r + 10, Math.hypot(lx - I.lagoon.x, lz - I.lagoon.z))
+      * (1 - sstep(3, 9, volcanoH(lx, lz))) * sstep(RACE.half + 0.5, RACE.half + 4, M.track[k]);
+    a[k * 2] = half(M.h[k]); a[k * 2 + 1] = half(0.6 * g);
+  }
+  const t = new THREE.DataTexture(a, M.nx, M.nz, THREE.RGFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
+  return t;
+}
 const GRASS_R = 70, GRASS_N = MOBILE ? 80000 : 220000;
 const grass = (() => {
   const base = new THREE.BufferGeometry();
@@ -681,7 +724,7 @@ const grass = (() => {
       uCenter: { value: new V3() }, uR: { value: GRASS_R }, uTime: { value: 0 },
       uBase: { value: new THREE.Color(0x2c4214) }, uTip: { value: new THREE.Color(0x8fa246) },
       fogColor: { value: FOG }, fogNear: { value: scene.fog.near }, fogFar: { value: scene.fog.far },
-      uHorse: { value: new V3() }, uLight: { value: new THREE.Color(1, 1, 1) },
+      uIsle: { value: isleTexture() }, uHorse: { value: new V3() }, uLight: { value: new THREE.Color(1, 1, 1) },
     },
     vertexShader: `
       uniform vec3 uCenter, uHorse; uniform float uR, uTime;
@@ -4195,6 +4238,7 @@ const COURSES = [
   { key: 'space', name: 'Space course' },   // far above the clouds: gates, planets and flying saucers (js/features/space.js)
   { key: 'joust', name: 'Jousting lists' }, // rings, a quintain and a knight to tilt against (js/features/joust.js)
   { key: 'island', name: 'Sun Island' },    // the other country, across the strait (js/features/island.js)
+  { key: 'race', name: 'Volcano race' },    // the island's racetrack, round and through the volcano (js/features/race.js)
 ];
 const SKY_START = { x: STABLE.x + 60, z: STABLE.z - 7, yaw: Math.PI / 2 };   // on the grass outside the yard's gateway, facing east
 let courseIdx = 0;
@@ -4233,6 +4277,13 @@ function placeAtStart() {
     // at the south end of the lists, on the lane beside the tilt (it is on your left), facing north
     st.x = JOUST.x - JOUST.lane; st.z = JOUST.z - JOUST.len / 2 + 2; st.yaw = 0; st.prevX = st.x; st.prevZ = st.z;
     camState.yaw = st.yaw; camState.pos.set(st.x, JOUST.y + 2.5, st.z - 7);
+    return;
+  }
+  if (COURSES[courseIdx].key === 'race') {
+    // behind the starting line of the island's racetrack, on the outside lane
+    const p = RACE.curve.getPointAt(1 - 7 / RACE.length), t = RACE.curve.getTangentAt(1 - 7 / RACE.length), yaw = Math.atan2(t.x, t.z);
+    st.x = p.x + Math.cos(yaw) * 3.4; st.z = p.z - Math.sin(yaw) * 3.4; st.yaw = yaw; st.prevX = st.x; st.prevZ = st.z;
+    camState.yaw = yaw; camState.pos.set(st.x - Math.sin(yaw) * 7, groundH(st.x, st.z) + 2.5, st.z - Math.cos(yaw) * 7);
     return;
   }
   if (COURSES[courseIdx].key === 'island') {
@@ -4711,9 +4762,9 @@ const TIMES = [
   { name: 'Dusk', sun: [-0.8, 0.06, 0.2], sunCol: 0xff8a5a, sunI: 1.0, sky: 0x7a86b4, gnd: 0x3a3634, hemiI: 0.75, top: 0x2c3b66, hor: 0xc98a78, exp: 1.3, lum: 0.5 },
 ];
 const WEATHERS = [
-  { name: 'Clear', cloud: 0, rain: 0, fog: 0, near: 70, far: 520 },
-  { name: 'Cloudy', cloud: 0.8, rain: 0, fog: 0, near: 50, far: 380 },
-  { name: 'Rain', cloud: 1, rain: 1, fog: 0.15, near: 18, far: 150 },
+  { name: 'Clear', cloud: 0, rain: 0, fog: 0, near: 130, far: 2400 },
+  { name: 'Cloudy', cloud: 0.8, rain: 0, fog: 0, near: 80, far: 1500 },
+  { name: 'Rain', cloud: 1, rain: 1, fog: 0.15, near: 18, far: 260 },
   { name: 'Fog', cloud: 0.55, rain: 0, fog: 1, near: 3, far: 60 },
 ];
 let timeIdx = 1, wxIdx = 0;
@@ -4786,7 +4837,7 @@ function updateEnv(dt) {
   hemi.color.copy(e.sky); hemi.groundColor.copy(e.gnd); hemi.intensity = e.hemiI * (skyPhoto.tex ? 0.22 : 1);   // the sky photo does most of the ambient light
   // on the way up to space the sky turns dark and the haze thins out, whatever the weather below
   const sk = SPACE.k = st ? smooth(clamp((altitude(st) - SPACE.fade) / (SPACE.floor - 10 - SPACE.fade), 0, 1)) : 0;
-  const near = lerp(e.near, 500, sk), far = lerp(e.far, 1400, sk);
+  const near = lerp(e.near, 500, sk), far = lerp(e.far, 2400, sk);
   sky.material.uniforms.top.value.copy(e.top).lerp(SPACE_TOP, sk);
   updateSkyPhoto(dt);
   const pk = skyPhoto.k = skyPhoto.tex ? (e.photo ?? 0) * skyPhoto.fade * (1 - sk) : 0, sg = skyPhoto.gain;
@@ -5391,13 +5442,14 @@ addEventListener('resize', () => {
 // ---------------------------------------------------------------- feature API: the rest of the game, for js/features/*.js
 const _pp = new V3();
 Object.assign(SU, {
+  fx: { dust, splash }, sunDir, FOG,
   redraw: drawFrame,       // after drawing something else into the game's canvas (a feature's picture), put the game's picture back at once
 
   THREE, mergeGeometries, scene, camera, renderer, clock, MOBILE,
   scan, scatterLOD,
   gfx: Object.assign(gfx, { grass, sun, GRASS_N, herd }),     // for js/features/perf.js (quality governor, rig batching)
   util: { clamp, lerp, damp, smooth, TAU },
-  world: { groundH, colliders, walls, fences, haySpots, roofs, interiors, stallBoxes, places: PLACES, STABLE, TRAIL, COURSE, PONY_ARENA, MEADOW, SKY_START, SPACE, floorH, JOUST, SEA, HOME, ISLE, coastD, baseH, inWater, deepSea },
+  world: { groundH, colliders, walls, fences, haySpots, roofs, interiors, stallBoxes, places: PLACES, STABLE, TRAIL, COURSE, PONY_ARENA, MEADOW, SKY_START, SPACE, floorH, JOUST, SEA, HOME, ISLE, RACE, trackD, volcanoH, seaMat: sea.material, coastD, baseH, inWater, deepSea },
   horses, BREEDS, PERSONS, courses: COURSES, buildHorse, sculptBindPose, SCULPT_BONES, SCULPT, buildPerson, newRigState, updateRig, horseOf, poseStanding, score,
   // where you are standing (on foot) or sitting (riding), in world coordinates
   personPos(out = {}) { const P = player; if (P.mode === 'free' || P.mode === 'toTake') { out.x = P.x; out.z = P.z; } else { P.group.getWorldPosition(_pp); out.x = _pp.x; out.z = _pp.z; } return out; },
@@ -5413,7 +5465,7 @@ Object.defineProperties(SU, {
   course: { get: () => COURSES[courseIdx].key },
 });
 // each feature is a module exporting init(SU); a feature that fails to load never takes the game down with it
-const FEATURES = ['ui', 'galop', 'care', 'safety', 'figures', 'pasture', 'perf', 'multi', 'chrono', 'sky', 'space', 'joust', 'island', 'credits'];
+const FEATURES = ['ui', 'galop', 'care', 'safety', 'figures', 'pasture', 'perf', 'multi', 'chrono', 'sky', 'space', 'joust', 'island', 'mountains', 'scenery', 'race', 'credits'];
 SU.ready = (async () => {
   for (const name of FEATURES) {
     try { const m = await import(`./js/features/${name}.js`); if (m.init) await m.init(SU); SU.features[name] ??= true; }

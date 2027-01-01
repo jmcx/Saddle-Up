@@ -36,7 +36,7 @@ Then go to http://localhost:8765.
 | T | Time of day: dawn, day, golden hour, dusk |
 | Y | Pick the weather: clear, cloudy, rain, fog (switches to manual weather) |
 | U | Auto weather on/off |
-| C | Change course: show-jumping arena, pony arena, cross-country, stable yard, trail course, sky course, space course, jousting lists, Sun Island |
+| C | Change course: show-jumping arena, pony arena, cross-country, stable yard, trail course, sky course, space course, jousting lists, Sun Island, volcano race |
 | R | Reset the course and score |
 | M | Sound on/off |
 | Drag / scroll | Orbit and zoom the camera |
@@ -105,7 +105,7 @@ stop the clock. Your best round (most gates, then fastest) is kept. R starts aga
 ## Sun Island
 
 The green country you start in is now surrounded by sea, and east of it, across a narrow strait, lies a second country:
-**Sun Island**, dry and golden, with palms, flat-topped acacias, cacti, red rocks and a rocky hill.
+**Sun Island**, dry and golden, with palms, flat-topped acacias, cacti, red rocks and a smoking volcano.
 
 - **Getting there:** fly. Take the unicorn or the dragon, head east past the jousting lists (a signpost on the shore points the
   way, and the red and white lighthouse on the island's cape shows where to aim) and cross the water. A sea wind carries anything
@@ -153,6 +153,25 @@ Best scores and the knights you have beaten are kept.
 - Just a little low: a rail falls (or you rap a solid fence) and you get a fault, but you keep going.
 - Too early, too late or no jump at all: you crash or refuse, and the horse stops.
 - Knocked rails go back up a few seconds after you ride away.
+
+## The volcano race
+
+Press C until you reach **Volcano race**: one lap of the island against three riders, Pépita on a zebra, Basile on a Friesian and
+Colombe on a Camargue horse. They ride at the pace of whatever animal you are on, so a pony can win as well as a Thoroughbred.
+
+- **Golden carrots** give you a burst of speed.
+- **Geysers** blow in turn. Ride over one while it blows and it throws you through the air.
+- **Lava fissures** cross the track: jump them (Space), or hot hooves slow you down.
+- The track climbs the side of the volcano and goes through a **lava tunnel** full of glowing crystals.
+
+There are three levels (Tranquille, Rapide, Volcanique), chosen at the starting line or after a race. Your best time at each is kept.
+Win, and the volcano erupts.
+
+## The bay
+
+The two countries lie in a bay ringed by real mountains (the Matterhorn, Mont Blanc, the Tre Cime, the Eiger, the Torres del Paine and
+the Écrins), shaped from elevation data at about an eighth of their size. Between them: a castle on a rock, where a winged animal can land
+in the courtyard, sea stacks and a rock arch, a tall ship under sail and hot-air balloons.
 
 ## Trail course
 
