@@ -2402,7 +2402,7 @@ function sculptBindPose(R) {
   const inv = R.root.matrixWorld.clone().invert();
   return sculptBonesOf(R).map(b => inv.clone().multiply(b.matrixWorld));
 }
-const SCULPT = { geo: null, bindInv: null, head: null, earDir: null, crest: null, HEAD_K: 1.15, TACK_K: 0.76, BROW: 0.08, CHEEK: 0.6 };
+const SCULPT = { geo: null, bindInv: null, head: null, ears: null, HEAD_K: 1.15, NAPE: new V3(0, -0.12, -0.12), TACK_K: 0.76 };
 // the file is fetched before any horse is built (the game starts a moment later); if it cannot be had, every animal is tube-built
 await new Promise((done) => new GLTFLoader().load('assets/horse/horse.glb', (g) => {
   const found = []; let names = null;
@@ -2561,17 +2561,39 @@ function riderSync(P) {
 }
 
 // worked out when the first horse is built: the bind pose, and the line of the sculpt's crest (where the mane grows)
+// which bone the skin of the head hangs on. In the file the top of the head and the skin round the ears follow the neck while the
+// ears follow the head, so a nod tore the ears off and slid the face about under the bridle. Everything in front of a line from
+// the nape to the throat goes to the head, blending into the neck behind it; each ear blends into the head over its first inch
+function hangHead(g) {
+  const P = g.attributes.position, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, K = SCULPT.HEAD_K, M = new THREE.Matrix4().makeScale(K, K, K).multiply(SCULPT.bindInv[2]), h = new V3();
+  const ears = earRoots(), n = new V3(0, 0.72, 0.69).normalize(), at = new V3(0, -0.1, -0.165);
+  // the file holds several copies of the points along the ear's rim: where one of them belongs to the head, all do, so no crack opens
+  const key = (i) => Math.round(P.getX(i) * 2e3) + ',' + Math.round(P.getY(i) * 2e3) + ',' + Math.round(P.getZ(i) * 2e3), rim = new Set(), earW = (i) => { let e = 0; for (let k = 0; k < 4; k++) if (SI.getComponent(i, k) === 3 || SI.getComponent(i, k) === 4) e += SW.getComponent(i, k); return e; };
+  for (let i = 0; i < P.count; i++) if (earW(i) <= 0.5) rim.add(key(i));
+  const ni = new Uint16Array(P.count * 4), nw = new Float32Array(P.count * 4);
+  for (let i = 0; i < P.count; i++) {
+    const w = {}; for (let k = 0; k < 4; k++) { const x = SW.getComponent(i, k); if (x > 0) w[SI.getComponent(i, k)] = (w[SI.getComponent(i, k)] ?? 0) + x; }
+    const own = (w[1] ?? 0) + (w[2] ?? 0) + (w[3] ?? 0) + (w[4] ?? 0);
+    if (own > 0) {
+      h.fromBufferAttribute(P, i).applyMatrix4(M);
+      const e = ears[h.x > 0 === ears[0].base.x > 0 ? 0 : 1], b = h.x > 0 === ears[0].base.x > 0 ? 3 : 4, isEar = earW(i) > 0.5 && !rim.has(key(i));
+      const ear = isEar ? own * sstep(-0.005, 0.045, h.clone().sub(e.base).dot(e.dir)) : 0, d = h.clone().sub(at).dot(n);
+      const head = (own - ear) * (isEar ? 1 : Math.max((w[2] ?? 0) / own, sstep(-0.085, 0.02, d)));
+      w[3] = w[4] = 0; w[b] = ear; w[2] = head; w[1] = own - ear - head;
+    }
+    Object.entries(w).sort((a, c) => c[1] - a[1]).slice(0, 4).forEach(([b, x], k, a) => { ni[i * 4 + k] = +b; nw[i * 4 + k] = x / a.reduce((t, q) => t + q[1], 0); });
+  }
+  g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(ni, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(nw, 4));
+}
 function sculptInit() {
   if (SCULPT.bindInv || SCULPT.initing) return;
   SCULPT.initing = true;
   const bind = sculptBindPose(buildHorse(BREEDS[0], { tack: false, skin: false }));
   const he = bind[2].elements, hs = Math.hypot(he[8], he[9], he[10]);
   SCULPT.head = { p: new V3(he[12], he[13], he[14]), z: new V3(he[8], he[9], he[10]).divideScalar(hs), y: new V3(he[4], he[5], he[6]).divideScalar(hs), len: 0.5 };
-  SCULPT.earDir = new V3(0, 0.95, 0.3).transformDirection(bind[3].clone().invert());   // the way the sculpt's ears point, in an ear bone's own space
   const inv = bind.map(m => m.clone().invert());
-  // the skin along the middle of the back of the neck, in the neck's own space
-  const P = SCULPT.geo.coat.attributes.position, N = SCULPT.geo.coat.attributes.normal, v = new V3(), crest = [];
-  for (let i = 0; i < P.count; i++) if (Math.abs(P.getX(i)) < 0.04 && N.getY(i) + N.getZ(i) * -0.3 > 0.2 && P.getY(i) > 1.3 && P.getZ(i) > 0.3) crest.push(v.fromBufferAttribute(P, i).applyMatrix4(inv[1]).clone());
+  SCULPT.bindInv = inv; hangHead(SCULPT.geo.coat); SCULPT.bindInv = null;
+  const P = SCULPT.geo.coat.attributes.position, N = SCULPT.geo.coat.attributes.normal, v = new V3();
   // the sculpted head's shape in the head bone's space (as it is drawn: a little enlarged), for fitting the bridle
   const toHead = new THREE.Matrix4().makeScale(SCULPT.HEAD_K, SCULPT.HEAD_K, SCULPT.HEAD_K).multiply(inv[2]);
   // (the ears are left out: the bridle and the forelock lie on the skull, not over the ears)
@@ -2589,14 +2611,7 @@ function sculptInit() {
   const inBody = (i) => { let b = 0; for (let k = 0; k < 4; k++) if (SI.getComponent(i, k) === 0) b += SW.getComponent(i, k); return b > 0.6; };
   { let lo = 9, hi = -9; for (let i = 0; i < P.count; i++) { if (!inBody(i)) continue; v.fromBufferAttribute(P, i).applyMatrix4(inv[0]); if (Math.abs(v.z) < 0.15) { lo = Math.min(lo, v.y); hi = Math.max(hi, v.y); } } SCULPT.BODY_CY = (lo + hi) / 2; }
   SCULPT.bodyTable = headTable((f) => { for (let i = 0; i < P.count; i++) { if (!inBody(i)) continue; v.fromBufferAttribute(P, i).applyMatrix4(inv[0]); if (v.z > -0.5 && v.z < 0.6) { f(v.x, v.y, v.z); f(-v.x, v.y, v.z); } } }, SCULPT.BODY_CY, -0.5, 19, 0.06);
-  SCULPT.neckPts = []; for (let i = 0; i < P.count; i++) if (P.getY(i) > 1.1 && P.getZ(i) > 0.25) SCULPT.neckPts.push(v.fromBufferAttribute(P, i).applyMatrix4(inv[1]).clone());
-  SCULPT.crest = crest; SCULPT.bindInv = inv; SCULPT.initing = false;
-}
-// where the sculpt's crest is, measured from point p on the old neck's spine along n (its 'up'); null where the sculpt has none
-function sculptCrestAt(p, tan, n) {
-  let best = null;
-  for (const q of SCULPT.crest) { const a = (q.y - p.y) * tan.y + (q.z - p.z) * tan.z; if (Math.abs(a) < 0.035) { const h = (q.y - p.y) * n.y + (q.z - p.z) * n.z; if (best === null || h > best) best = h; } }
-  return best;
+  SCULPT.bindInv = inv; SCULPT.initing = false;
 }
 function sculptHorse(R) { applySculpt(R); }
 // a coat of short hair: fine streaks that lie along the body (down the legs) lighten, darken and roughen the skin a little, and
@@ -2647,9 +2662,9 @@ function hairTexture() {
   HAIR.depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: t, alphaTest: 0.35, side: THREE.DoubleSide });
   return t;
 }
-function hairCardMat(color) {
-  const m = new THREE.MeshStandardMaterial({ color, map: hairTexture(), alphaTest: 0.35, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.5, metalness: 0 });
-  m.color.lerp(new THREE.Color(0x6b5a4a), 0.12).multiplyScalar(1.5);   // the strand picture darkens it: lift it back to the breed's hair colour
+function hairCardMat(color, locks) {
+  const m = new THREE.MeshStandardMaterial({ color, map: locks ?? hairTexture(), vertexColors: !!locks, alphaTest: 0.35, alphaToCoverage: true, side: THREE.DoubleSide, roughness: locks ? 0.7 : 0.5, metalness: 0 });
+  m.color.lerp(new THREE.Color(0x6b5a4a), locks ? 0.04 : 0.12).multiplyScalar(locks ? 1.3 : 1.5);   // the strand picture darkens it: lift it back to the breed's hair colour
   // sheets carry rounded normals: keep them on both faces
   // flow (x, y, z: how far the tips are carried, w: time): the hair is pinned at its roots and moves more and more towards the
   // tips, with a ripple running along it. The rig sets it each frame from the pace (updateRig)
@@ -2659,7 +2674,9 @@ function hairCardMat(color) {
     sh.vertexShader = 'uniform vec4 uFlow;\n' + sh.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\n  { float ht = 1.0 - uv.y; float rp = sin(uFlow.w * 9.0 + position.z * 14.0 + position.y * 9.0); transformed += uFlow.xyz * ht * ht * (1.0 + 0.35 * rp) + vec3(0.012 * rp * ht * ht * min(1.0, length(uFlow.xyz) * 12.0 + 0.25), 0.0, 0.0); }');
     sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  normal = normalize(vNormal);');
+    if (locks) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n  material.specularColor *= 0.45;');   // (or dark hair turns grey against the light)
   };
+  m.customProgramCacheKey = () => locks ? 'locks' : 'hair';
   return m;
 }
 // one sheet of hair through the points rows[r][c] (row 0 is the roots); nrm(r, c, out) gives each point's normal
@@ -2675,11 +2692,206 @@ function hairSheet(rows, nrm, u0, u1) {
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx);
   return g;
 }
-// how wide the sculpted neck is (half its width) at a point of its middle plane, in the neck's own space
-function sculptNeckHalf(y, z) {
-  let w = 0;
-  for (const q of SCULPT.neckPts) { const dy = q.y - y, dz = q.z - z; if (dy * dy + dz * dz < 0.0049 && Math.abs(q.x) > w) w = Math.abs(q.x); }
-  return w;
+// ---- pieces moulded on the sculpted horse: the bridle is cut out of the horse's own skin and raised a few millimetres, so it fits
+// exactly and bends with it; the mane and forelock are locks of hair laid on that skin. Both hang on the same bones as the skin.
+// Worked out on the unposed horse, once for all the animals that share a shape
+const MOULD = { bridle: null, hair: new Map() };
+// the skin's triangles around head and neck, in the unposed horse's own space; h: the same point in the head's space
+function mouldSkin() {
+  if (MOULD.skin) return MOULD.skin;
+  const g = SCULPT.geo.coat, P = g.attributes.position, N = g.attributes.normal, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, ix = g.index.array;
+  const K = SCULPT.HEAD_K, toHead = new THREE.Matrix4().makeScale(K, K, K).multiply(SCULPT.bindInv[2]), pts = [], tris = [];
+  for (let i = 0; i < P.count; i++) {
+    const w = {}; let ear = 0, head = 0;
+    for (let k = 0; k < 4; k++) { const x = SW.getComponent(i, k), b = SI.getComponent(i, k); if (x > 0) { w[b] = (w[b] ?? 0) + x; if (b === 3 || b === 4) ear += x; if (b === 2) head += x; } }
+    const p = new V3().fromBufferAttribute(P, i); pts.push({ p, n: new V3().fromBufferAttribute(N, i), h: p.clone().applyMatrix4(toHead), w, ear, head });
+  }
+  for (let t = 0; t < ix.length; t += 3) { const a = pts[ix[t]], b = pts[ix[t + 1]], c = pts[ix[t + 2]]; if (Math.max(a.p.y, b.p.y, c.p.y) > 1 && Math.max(a.p.z, b.p.z, c.p.z) > 0.2 && Math.min(a.ear, b.ear, c.ear) < 0.5) tris.push([a, b, c]); }
+  return MOULD.skin = { pts: pts.filter(q => q.p.y > 1 && q.p.z > 0.2 && q.ear < 0.15), tris, toHead, fromHead: toHead.clone().invert() };
+}
+const mixPt = (a, b, t) => { const w = {}; for (const k in a.w) w[k] = a.w[k] * (1 - t); for (const k in b.w) w[k] = (w[k] ?? 0) + b.w[k] * t; return { p: a.p.clone().lerp(b.p, t), n: a.n.clone().lerp(b.n, t).normalize(), h: a.h.clone().lerp(b.h, t), w }; };
+// keep the skin where e(point) > 0, cut exactly along that edge and along e = rim; put(point, e, onRim) places each corner
+function cutSkin(tris, size, e, rim, put) {
+  const val = (q) => q.e ?? (q.e = e(q)), todo = [];
+  for (const t of tris) { for (const q of t) q.e = undefined; }
+  for (const t of tris) todo.push(t);
+  const clip = (poly, c, sign) => { const o = []; for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length], x = (a.e - c) * sign, y = (b.e - c) * sign; if (x >= 0) o.push(a); if ((x > 0 && y < 0) || (x < 0 && y > 0)) { const m = mixPt(a, b, x / (x - y)); m.e = c; o.push(m); } } return o; };
+  while (todo.length) {
+    const t = todo.pop(), l = [0, 1, 2].map(i => t[i].h.distanceTo(t[(i + 1) % 3].h)), far = Math.max(...l);
+    if (Math.max(val(t[0]), val(t[1]), val(t[2])) < -far) continue;              // (e changes no faster than distance does)
+    if (far > size) { const i = l.indexOf(far), a = t[i], b = t[(i + 1) % 3], c = t[(i + 2) % 3], m = mixPt(a, b, 0.5); todo.push([a, m, c], [m, b, c]); continue; }
+    const inside = clip(t, 0, 1); if (inside.length < 3) continue;
+    for (const [poly, edge] of [[clip(inside, rim, 1), false], [clip(inside, rim, -1), true]]) for (let i = 1; i + 1 < poly.length; i++) { put(poly[0], edge); put(poly[i], edge); put(poly[i + 1], edge); }
+  }
+}
+// gathers corners into a geometry that hangs on the horse's bones
+function skinned() {
+  const pos = [], nor = [], uv = [], col = [], si = [], sw = [];
+  return {
+    add(p, n, w, u = 0, v = 1, c = 1) {
+      pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); uv.push(u, v); col.push(c, c, c);
+      const k = Object.entries(w).sort((a, b) => b[1] - a[1]).slice(0, 4), s = k.reduce((a, b) => a + b[1], 0) || 1;
+      for (let i = 0; i < 4; i++) { si.push(k[i] ? +k[i][0] : 0); sw.push(k[i] ? k[i][1] / s : 0); }
+      return pos.length / 3 - 1;
+    },
+    geo(idx, full) {
+      const g = new THREE.BufferGeometry(), F = (a, n) => new THREE.Float32BufferAttribute(a, n);
+      g.setAttribute('position', F(pos, 3)); g.setAttribute('normal', F(nor, 3)); g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', F(sw, 4));
+      if (full) { g.setAttribute('uv', F(uv, 2)); g.setAttribute('color', F(col, 3)); }
+      if (idx) g.setIndex(idx); return g;
+    },
+  };
+}
+// the straps, drawn on the head seen from the side: [along the head, up], in the head's space
+const STRAPS = {
+  head: { w: 0.02, t: 0.0036, at: [[-0.19, -0.06], [-0.15, -0.09], [-0.105, -0.114], [-0.04, -0.127], [0.05, -0.128], [0.14, -0.115], [0.22, -0.092], [0.292, -0.066]] },   // behind the ears and down the cheeks to the bit
+  brow: { w: 0.019, t: 0.0042, at: [[-0.09, -0.118], [-0.078, -0.06], [-0.068, 0.03]] },
+  nose: { w: 0.023, t: 0.0042, at: [[0.196, 0.09], [0.212, -0.03], [0.245, -0.2]] },
+  throat: { w: 0.013, t: 0.003, at: [[-0.105, -0.114], [-0.07, -0.17], [-0.025, -0.232], [0.04, -0.274], [0.14, -0.3]] },
+  flash: { w: 0.014, t: 0.0048, at: [[0.19, 0.075], [0.206, 0.04], [0.245, -0.04], [0.3, -0.15]] },
+};
+const BIT = [0.3, -0.062];
+function mouldBridle() {
+  if (MOULD.bridle) return MOULD.bridle;
+  const { tris, pts } = mouldSkin(), near = tris.filter(t => t.some(q => q.h.z > -0.3 && q.h.y > -0.42)), back = new THREE.Matrix3().setFromMatrix4(MOULD.skin.fromHead), K = SCULPT.HEAD_K;
+  const strap = (out, { w, t, at }) => {
+    const line = new THREE.CatmullRomCurve3(at.map(([z, y]) => new V3(0, y, z)), false, 'centripetal').getPoints(40);
+    // the nearest place on the strap's middle line, seen from the side
+    const nearest = (h) => { let bd = 9, by = 0, bz = 0; for (let i = 0; i < 40; i++) { const a = line[i], b = line[i + 1], dy = b.y - a.y, dz = b.z - a.z, u = clamp(((h.y - a.y) * dy + (h.z - a.z) * dz) / (dy * dy + dz * dz), 0, 1), y = a.y + dy * u, z = a.z + dz * u, d = Math.hypot(h.y - y, h.z - z); if (d < bd) { bd = d; by = y; bz = z; } } return [bd, by, bz]; };
+    const rim = 0.0028, o = new V3(), n = new V3();
+    cutSkin(near, 0.013, (q) => w / 2 - nearest(q.h)[0], rim, (q, edge) => {
+      const [d, y, z] = nearest(q.h), k = clamp(q.e / rim, 0, 1), lift = lerp(-0.0012, t, edge ? k : 1);
+      if (d > 1e-5) o.set(0, (q.h.y - y) / d, (q.h.z - z) / d).applyMatrix3(back).normalize(); else o.set(0, 0, 0);
+      n.copy(q.n).addScaledVector(o, edge ? 0.55 : 0.3 * Math.pow(d / (w / 2), 3)).normalize();
+      out.add(q.p.clone().addScaledVector(q.n, lift / K), n, q.w);
+    });
+  };
+  const all = skinned(), fl = skinned(); for (const k of ['head', 'brow', 'nose', 'throat']) strap(all, STRAPS[k]); strap(fl, STRAPS.flash);
+  // the bit's rings lie against the corners of the mouth
+  let x = 0; for (const q of pts) if (Math.hypot(q.h.z - BIT[0], q.h.y - BIT[1]) < 0.022) x = Math.max(x, q.h.x);
+  return MOULD.bridle = { geo: all.geo(), flash: fl.geo(), bit: new V3(x + 0.005, BIT[1], BIT[0]) };
+}
+// the skin seen from one side as a map: for each place (a, b), how far out it lies. From exact triangles, so hair can lie on it
+function heightMap(tris, A, B, H, a0, a1, b0, b1, c = 0.006) {
+  const nx = Math.ceil((a1 - a0) / c) + 1, ny = Math.ceil((b1 - b0) / c) + 1, m = new Float32Array(nx * ny).fill(-9);
+  for (const t of tris) {
+    const [x0, x1, x2] = t.map(q => (A(q) - a0) / c), [y0, y1, y2] = t.map(q => (B(q) - b0) / c), [h0, h1, h2] = t.map(H), D = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0); if (Math.abs(D) < 1e-9) continue;
+    for (let j = Math.max(0, Math.ceil(Math.min(y0, y1, y2))); j <= Math.min(ny - 1, Math.max(y0, y1, y2)); j++) for (let i = Math.max(0, Math.ceil(Math.min(x0, x1, x2))); i <= Math.min(nx - 1, Math.max(x0, x1, x2)); i++) {
+      const u = ((i - x0) * (y2 - y0) - (x2 - x0) * (j - y0)) / D, v = ((x1 - x0) * (j - y0) - (i - x0) * (y1 - y0)) / D; if (u < -0.01 || v < -0.01 || u + v > 1.01) continue;
+      const h = h0 + (h1 - h0) * u + (h2 - h0) * v; if (h > m[j * nx + i]) m[j * nx + i] = h;
+    }
+  }
+  return (a, b, none = 0) => { const x = clamp((a - a0) / c, 0, nx - 1.001), y = clamp((b - b0) / c, 0, ny - 1.001), i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, g = (i, j) => { const h = m[j * nx + i]; return h > -9 ? h : none; }; return (g(i, j) * (1 - u) + g(i + 1, j) * u) * (1 - v) + (g(i, j + 1) * (1 - u) + g(i + 1, j + 1) * u) * v; };
+}
+// mane and forelock of one cut: { style, maneL, forelock }
+function mouldHair(B) {
+  const key = [B.mane, B.maneL, B.forelock].join(); if (MOULD.hair.has(key)) return MOULD.hair.get(key);
+  const { pts, tris, fromHead } = mouldSkin(), up = B.mane === 'upright', out = skinned(), idx = [];
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, rr = (a, b) => a + (b - a) * rnd();
+  // the crest: the height of the neck's top line for each step from the withers to the poll
+  const Z0 = 0.36, Z1 = 0.955, NC = 60, M = MOULD.side ??= heightMap(tris, q => q.p.z, q => q.p.y, q => Math.abs(q.p.x), 0.2, 1.2, 1.0, 2.1);
+  const crest = MOULD.crest ??= (() => { const c = []; for (let i = 0; i <= NC; i++) { const z = lerp(Z0, Z1, i / NC); let y = 2.09; while (y > 1.2 && M(z, y) < 0.006) y -= 0.002; c.push(y); } return c.map((_, i) => { const w = c.slice(Math.max(0, i - 2), i + 3); return w.reduce((a, b) => a + b, 0) / w.length; }); })();
+  const top = (z) => { const f = clamp((z - Z0) / (Z1 - Z0), 0, 1) * NC, i = Math.min(NC - 1, Math.floor(f)); return lerp(crest[i], crest[i + 1], f - i); };
+  const nearW = (p, max) => { let b = null, bd = 9; for (const q of pts) { if (q.head > max) continue; const d = q.p.distanceToSquared(p); if (d < bd) { bd = d; b = q; } } return b.w; };
+  // one lock: a ribbon three points wide through `path` (root first), bulging in the middle; across: which way its width runs
+  const acr = new V3(), nn = new V3(), pt = new V3();
+  const lock = (path, norms, across, width, shade, headMax) => {
+    const R = path.length, j = Math.floor(rnd() * 4), flip = rnd() < 0.5, base = [];
+    for (let r = 0; r < R; r++) {
+      const f = r / (R - 1), w = width * (0.9 + 0.25 * Math.sin(Math.PI * Math.min(1, f * 1.3)) - 0.3 * f * f), W = nearW(path[r], headMax);
+      for (let c = 0; c < 3; c++) {
+        const s = c - 1; acr.copy(across[r]); pt.copy(path[r]).addScaledVector(acr, s * w / 2).addScaledVector(norms[r], s ? -0.0012 : 0.0016);
+        nn.copy(norms[r]).addScaledVector(acr, s * 0.22).normalize();
+        base.push(out.add(pt, nn, W, (j + 0.03 + 0.94 * (flip ? 2 - c : c) / 2) / 4, 1 - f, shade * lerp(0.84, 1.05, Math.min(1, f * 1.6))));
+      }
+      if (r) for (let c = 0; c < 2; c++) { const a = base[(r - 1) * 3 + c], b = base[(r - 1) * 3 + c + 1], d = base[r * 3 + c], e = base[r * 3 + c + 1]; idx.push(a, d, b, b, d, e); }
+    }
+  };
+  // the roots: the skin along the crest itself takes the colour of the hair, so no bald line shows between the locks
+  const a0 = up ? 0.4 : 0.42, a1 = 0.965;
+  cutSkin(tris.filter(t => t.some(q => q.p.z > 0.38 && q.p.z < 0.98 && Math.abs(q.p.x) < 0.1 && q.p.y > top(q.p.z) - 0.1)), 0.02,
+    (q) => Math.min(q.p.y - top(q.p.z) + (up ? 0.02 : 0.03), (q.p.z - a0) * 0.4, (a1 - q.p.z) * 0.6), 0.004,
+    (q) => { idx.push(out.add(q.p.clone().addScaledVector(q.n, q.e > 0.001 ? 0.0025 : -0.001), q.n, q.w, 0.1, 1, 0.66)); });
+  const LEN = up ? 0.085 * B.maneL : Math.min(0.44, (B.mane === 'long' ? 0.3 : B.mane === 'thick' ? 0.27 : 0.2) * B.maneL);
+  const fall = (u) => Math.min(1, 0.5 + 3 * u, 0.5 + 3.2 * (1 - u));                               // shorter at the withers and behind the ears
+  const dz = 0.01, slope = (z) => (top(z + dz) - top(z - dz)) / (2 * dz);
+  if (up) for (let row = 0; row < 3; row++) for (let i = 0; i < 46; i++) {
+    const u = (i + rnd()) / 46, z = lerp(a0 + 0.01, a1 - 0.005, u), m = slope(z), q = Math.hypot(1, m), n = new V3((row - 1) * 0.16 + rr(-0.06, 0.06), 1 / q, -m / q), t = new V3(0, m / q, 1 / q), L = LEN * fall(u) * rr(0.85, 1.1), x = (row - 1) * 0.011;
+    const path = [0, 1, 2, 3].map(r => new V3(x, top(z) - 0.006, z).addScaledVector(n, L * r / 3).addScaledVector(t, -0.12 * L * (r / 3) ** 2));
+    lock(path, path.map(() => new V3(row - 1 || rr(-0.5, 0.5), 0.35, 0).normalize()), path.map(() => t), 0.045, rr(0.75, 1.1), 0.6);
+  } else {
+    const LAYERS = B.mane === 'flat' ? [[34, 0.004, 1, 0.8], [38, 0.008, 0.97, 0.92], [34, 0.012, 0.9, 1]] : [[36, 0.004, 1, 0.76], [42, 0.01, 0.97, 0.9], [38, 0.016, 0.9, 1]];
+    const rope = (z, side, L, off, width, shade, u) => {
+      // over the crest from the far side of it, then down the side of the neck, lying on the skin; where the neck curves away
+      // underneath, it hangs straight
+      const ROWS = 8, path = [], norms = [], across = [], lean = rr(-0.1, 0.06) - 0.1, wave = rr(0.002, 0.007), ph = rnd() * 6, y0 = top(z);
+      path.push(new V3(-side * rr(0.001, 0.009), y0 - 0.006, z), new V3(side * 0.006, y0 + 0.004 + off * 0.7, z - 0.002));
+      let y = y0 - 0.008, zz = z - 0.004, x = Math.max(0.012, M(zz, y)) + off, left = L;
+      const step = L / (ROWS - 2); path.push(new V3(side * x, y, zz));
+      for (let r = 3; r <= ROWS; r++) {
+        const s = (r - 2) / (ROWS - 2); let dy = step; const w1 = M(zz + lean * dy, y - dy), dw = Math.max(0, w1 + off - x); dy = Math.sqrt(Math.max(step * step * 0.1, step * step - dw * dw));
+        y -= dy; zz += lean * dy; x = Math.max(M(zz, y) + off * (1 + 0.4 * s), x - 0.12 * dy);
+        path.push(new V3(side * x, y, zz + wave * Math.sin(ph + s * 5)));
+      }
+      for (let r = 0; r < path.length; r++) {
+        const a = path[Math.max(0, r - 1)], b = path[Math.min(path.length - 1, r + 1)], t = new V3().subVectors(b, a).normalize(), m = slope(z), q = Math.hypot(1, m);
+        // its width runs along the crest at the root and turns level as it falls
+        const k = Math.min(1, r / 4), ac = new V3(0, m / q * (1 - k), lerp(1 / q, 1, k)).addScaledVector(t, 0); ac.addScaledVector(t, -ac.dot(t)).normalize();
+        across.push(ac); const n = new V3().crossVectors(ac, t).normalize(); if (n.x * side + n.y * (r < 2 ? 2 : 0.3) < 0) n.negate(); norms.push(n.addScaledVector(_Y, 0.25).normalize());
+      }
+      lock(path, norms, across, width, shade, 0.5);
+    };
+    for (const [n, off, k, sh] of LAYERS) for (let i = 0; i < n; i++) { const u = (i + 0.5 + rr(-0.45, 0.45)) / n; rope(lerp(a0 + 0.015, a1 - 0.012, u), -1, LEN * k * fall(u) * rr(0.82, 1.08), off + rr(0, 0.003), rr(0.07, 0.1), sh * rr(0.94, 1.06), u); }
+    // some of it falls on the near side
+    for (let i = 0; i < 44; i++) { const u = (i + rnd()) / 44; rope(lerp(a0 + 0.02, a1 - 0.012, u), 1, Math.min(0.12, LEN * 0.36) * fall(u) * rr(0.55, 1.15), rr(0.004, 0.008), rr(0.06, 0.09), rr(0.84, 0.96), u); }
+  }
+  // the forelock: from between the ears, down the forehead, over the browband, parting a little round the face
+  if (B.forelock > 0) {
+    const top2 = MOULD.brow ??= heightMap(tris.filter(t => t[0].h.z > -0.25 && Math.max(t[0].ear, t[1].ear, t[2].ear) < 0.3), q => q.h.x, q => q.h.z, q => q.h.y, -0.12, 0.12, -0.2, 0.4, 0.005), L = 0.19 * Math.pow(B.forelock, 0.65), nm = new THREE.Matrix3().setFromMatrix4(fromHead);
+    for (let i = 0; i < 21; i++) {
+      const s = (i % 7) / 3 - 1, layer = Math.floor(i / 7), x0 = s * 0.03 + rr(-0.003, 0.003), len = L * (1 - 0.5 * s * s) * (1 - 0.1 * layer) * rr(0.85, 1.1), sweep = rr(-0.004, 0.014), off = 0.004 + 0.0035 * layer, path = [], norms = [], across = [];
+      for (let r = 0; r < 9; r++) {
+        // the roots lie in the skin just in front of the headpiece; the hair narrows towards its tip and falls a little to one side
+        const f = r / 8, z0 = lerp(-0.15, -0.122, Math.abs(s)), z = z0 + (len - 0.12 - z0) * f, x = x0 * (1 - 0.35 * f * f) + sweep * f * f + 0.002 * Math.sin(i + f * 7), y = top2(x * 0.8, z, -0.06) + lerp(-0.004, off, Math.min(1, 5 * f)) + 0.006 * Math.sin(Math.PI * Math.min(1, f * 1.6));
+        path.push(new V3(x, y, z).applyMatrix4(fromHead)); norms.push(new V3(x * 9, 1, lerp(-0.9, 0.05, Math.min(1, f * 3))).applyMatrix3(nm).normalize()); across.push(new V3(1, 0, 0));
+      }
+      lock(path, norms, across, rr(0.024, 0.036), [0.84, 0.93, 1][layer] * rr(0.94, 1.06), 2);
+    }
+  }
+  const g = out.geo(idx, true); MOULD.hair.set(key, g); return g;
+}
+// a picture of four locks side by side: strands that start wide at the root (top) and gather towards the tip
+function lockTexture() {
+  if (HAIR.lock) return HAIR.lock;
+  const W = 512, Hh = 512, cv = document.createElement('canvas'); cv.width = W; cv.height = Hh;
+  const g = cv.getContext('2d'); g.lineCap = 'round'; let seed = 23; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let j = 0; j < 4; j++) {
+    const xc = (j + 0.5) * W / 4, tip = xc + (rnd() - 0.5) * 24;
+    for (let i = 0; i < 230; i++) {
+      // most strands run nearly straight, evenly spread, and stop at different places, so neighbouring locks melt into each other
+      const s = (rnd() * 2 - 1) * 60, edge = Math.abs(s) / 60, len = Hh * (0.99 - 0.42 * rnd() ** 1.5 * (0.5 + edge)), ph = rnd() * 6, wv = 1 + rnd() * 2, v = Math.round(168 + 80 * rnd()), gather = 0.2 + 0.4 * rnd();
+      const x = (t) => lerp(xc + s, tip + s * 0.3, gather * t ** 2) + wv * Math.sin(ph + t * 4), N = 20;
+      g.strokeStyle = `rgb(${v},${v},${v})`;
+      for (let k = 0; k < N; k++) { const a = k / N, b = (k + 1) / N; g.lineWidth = lerp(2.8, 1.1, a); g.beginPath(); g.moveTo(x(a * len / Hh), a * len); g.lineTo(x(b * len / Hh), b * len); g.stroke(); }
+    }
+  }
+  g.fillStyle = '#9a9a9a'; g.globalCompositeOperation = 'destination-over'; g.fillRect(0, 0, W, 26);          // solid at the root
+  const t = HAIR.lock = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  HAIR.lockDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: t, alphaTest: 0.35, side: THREE.DoubleSide });
+  return t;
+}
+// put both on a horse (called once its skin is on)
+function wearMoulded(R, skeleton) {
+  const { B } = R, hang = (geo, mat) => { const m = new THREE.SkinnedMesh(geo, mat); m.bind(skeleton, new THREE.Matrix4()); m.frustumCulled = false; m.receiveShadow = true; R.root.add(m); return m; };
+  if (R.tack) {
+    const M = mouldBridle(), T = R.tack.parts;
+    for (const m of [...T.bridle, ...T.noseband, ...T.flash]) { m.removeFromParent(); m.geometry.dispose(); m.material.dispose(); }
+    const mat = () => { const m = new THREE.MeshStandardMaterial({ color: 0x2a1a10, roughness: 0.68, envMapIntensity: 0.6 }); R.mats.push(m); return m; };
+    T.bridle = [hang(M.geo, mat())]; T.noseband = []; T.flash = [hang(M.flash, mat())]; T.flash[0].visible = false;
+    R.tack.bits.forEach((b, i) => { b.position.copy(M.bit); if (i) b.position.x *= -1; b.scale.setScalar(0.85); });
+  }
+  const mat = hairCardMat(B.hair, lockTexture()); R.mats.push(mat); R.hairFlow = mat.userData.flow;
+  const mane = hang(mouldHair(B), mat); mane.castShadow = true; mane.customDepthMaterial = HAIR.lockDepth; R.mane = mane;
 }
 // the shape of a head as a table: for each step along it (the head's own z) its middle height and, for 32 directions round
 // that middle, how far out the skin is. each(f) feeds it the points of the head, in the head's own space
@@ -2729,14 +2941,27 @@ function headTable(each, centre = null, Z0 = -0.16, NZ = 44, DZ = 0.02) {   // c
     r: sample(rr), env: sample(env),
   };
 }
+// where each of the sculpt's ears grows out of the head, and which way it points, in the head's space (as it is drawn)
+function earRoots() {
+  return SCULPT.ears ??= [3, 4].map((b) => {
+    const g = SCULPT.geo.coat, P = g.attributes.position, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, K = SCULPT.HEAD_K, M = new THREE.Matrix4().makeScale(K, K, K).multiply(SCULPT.bindInv[2]), q = [];
+    for (let i = 0; i < P.count; i++) for (let k = 0; k < 4; k++) if (SI.getComponent(i, k) === b && SW.getComponent(i, k) > 0.5) q.push(new V3().fromBufferAttribute(P, i).applyMatrix4(M));
+    const tip = q.reduce((a, c) => c.y > a.y ? c : a); q.sort((a, c) => c.distanceTo(tip) - a.distanceTo(tip));
+    const low = q.slice(0, Math.ceil(q.length * 0.15)), base = low.reduce((a, c) => a.add(c), new V3()).divideScalar(low.length);
+    return { base, dir: tip.clone().sub(base).normalize() };
+  });
+}
 function applySculpt(R) {
   const { B } = R, bones = sculptBonesOf(R), skeleton = new THREE.Skeleton(bones, SCULPT.bindInv.map(m => m.clone()));
-  // long ears (the donkey): stretch the skin of each ear along the ear
-  if (B.earL > 1.15) for (const i of [3, 4]) {
-    const d = SCULPT.earDir, k = B.earL / 1.0 - 1, e = new THREE.Matrix4().set(1 + k * d.x * d.x, k * d.x * d.y, k * d.x * d.z, 0, k * d.y * d.x, 1 + k * d.y * d.y, k * d.y * d.z, 0, k * d.z * d.x, k * d.z * d.y, 1 + k * d.z * d.z, 0, 0, 0, 0, 1);
-    skeleton.boneInverses[i].premultiply(e);
-  }
   skeleton.boneInverses[2].premultiply(new THREE.Matrix4().makeScale(SCULPT.HEAD_K, SCULPT.HEAD_K, SCULPT.HEAD_K));   // a slightly larger head than the sculpt's
+  // the ears turn about the place where they grow out of the head, and at rest sit just as the sculpt has them; the donkey's are
+  // stretched along their length
+  earRoots().forEach(({ base, dir }, i) => {
+    const e = R.ears[i], u = e.userData, rest = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(u.base, u.sx * 0.15, -u.sx * u.spread)).invert(), m = new THREE.Matrix4();
+    e.position.copy(base);
+    if (B.earL > 1.15) { const d = dir, k = B.earL - 1; m.set(1 + k * d.x * d.x, k * d.x * d.y, k * d.x * d.z, 0, k * d.y * d.x, 1 + k * d.y * d.y, k * d.y * d.z, 0, k * d.z * d.x, k * d.z * d.y, 1 + k * d.z * d.z, 0, 0, 0, 0, 1); }
+    skeleton.boneInverses[3 + i].copy(rest).multiply(m).multiply(new THREE.Matrix4().makeTranslation(-base.x, -base.y, -base.z)).multiply(skeleton.boneInverses[2]);
+  });
   const mats = { coat: R.skinMats.coatMat, hoof: R.skinMats.hoofMat, eye: R.skinMats.eyeMat };
   R.sculptMeshes = [];
   for (const name in SCULPT.geo) {
@@ -2746,6 +2971,8 @@ function applySculpt(R) {
     mesh.bind(skeleton, new THREE.Matrix4()); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false;
     R.root.add(mesh); R.sculptMeshes.push(mesh);
   }
+  R.headAt = R.head.position.clone();
+  wearMoulded(R, skeleton);
   for (const o of R.loftSkin) o.visible = false;
 }
 // the coat, painted vertex by vertex with the breed's colours: dark points or white socks on the legs, a paler or darker muzzle,
@@ -2966,15 +3193,13 @@ function buildHorse(B, opts = {}) {
     const q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), m = new THREE.Matrix4();
     const style = B.mane;
     const spikes = style === 'spikes', per = spikes ? 1 : style === 'flat' ? 2 : 3;
-    const cards = sculpt && !!SCULPT.bindInv;
-    var hairFlow = null;                    // the sculpted horses grow sheets of hair instead (below)
+    const cards = sculpt && !!SCULPT.bindInv;      // the sculpted horses' manes are laid on their skin instead (mouldHair)
     for (let i = 0; i < 70 && !cards; i++) {
       if (spikes && i % 6) continue;
       const t = 0.1 + 0.86 * (i / 69);
       P.getPoint(t, p); D.getPoint(t, d); P.getTangent(t, tan); tan.x = 0; tan.normalize();
       n.crossVectors(tan, side).normalize();
-      const sh = sculpt && SCULPT.crest ? sculptCrestAt(p, tan, n) : null;
-      const crest = p.clone().addScaledVector(n, sh !== null ? sh - 0.012 : d.y * 0.93);
+      const crest = p.clone().addScaledVector(n, d.y * 0.93);
       for (let j = 0; j < per; j++) {
         let len, rad;
         if (spikes) {
@@ -3001,56 +3226,6 @@ function buildHorse(B, opts = {}) {
       }
     }
     if (locks.length) neck.add(mk(mergeGeometries(locks), hairMat));
-    if (cards) {
-      const cardMat = hairCardMat(B.hair); mats.push(cardMat); hairFlow = cardMat.userData.flow;
-      const put = (parent, geos) => { const o = mk(mergeGeometries(geos), cardMat); o.customDepthMaterial = HAIR.depth; o.userData.fitted = true; parent.add(o); return o; };
-      // mane: sheets rooted along the crest. They fall over the off side and lie against the neck (horses, ponies), or stand up
-      // short and stiff (donkey, zebra)
-      const N = 44, up = style === 'upright', sheets = [], base = up ? 0.085 : style === 'long' ? 0.3 : style === 'thick' ? 0.27 : 0.21;
-      const crestPts = [];
-      for (let i = 0; i <= N; i++) {
-        const t = 0.1 + 0.86 * (i / N);
-        P.getPoint(t, p); D.getPoint(t, d); P.getTangent(t, tan); tan.x = 0; tan.normalize(); n.crossVectors(tan, side).normalize();
-        const sh = sculptCrestAt(p, tan, n);
-        crestPts.push({ c: p.clone(), sh: sh !== null ? sh - 0.006 : d.y * 0.93, n: n.clone(), tan: tan.clone(), k: Math.min(1, 0.55 + 3 * (i / N), 0.35 + 4 * (1 - i / N)) });
-      }
-      // the height of the crest is read off the sculpt point by point and comes out uneven: take the middle value of each
-      // neighbourhood, then even it out, so the roots of the mane run in one clean line
-      const med = crestPts.map((_, i) => crestPts.slice(Math.max(0, i - 3), i + 4).map(q => q.sh).sort((a, b) => a - b)).map(w => w[w.length >> 1]);
-      crestPts.forEach((q, i) => { const w = med.slice(Math.max(0, i - 3), i + 4); q.c.addScaledVector(q.n, w.reduce((a, b) => a + b, 0) / w.length); });
-      for (let L = 0; L < (up ? 3 : style === 'flat' ? 3 : 4); L++) {
-        const rows = [], ROWS = up ? 3 : 6, lk = 1 - 0.13 * L;
-        for (let r = 0; r < ROWS; r++) rows.push(crestPts.map(({ c, n, tan, k }, i) => {
-          const h = Math.min(0.44, base * B.maneL) * k * lk * (r / (ROWS - 1)) * (0.9 + 0.2 * hash3(_p.set(i * 0.37, L * 1.7, 0.5)));
-          if (up) return c.clone().addScaledVector(n, h).addScaledVector(side, (L - 1) * 0.5 * h).addScaledVector(tan, -0.2 * h);
-          // down the side of the neck: out past the skin, and a little back towards the withers
-          const q = c.clone().addScaledVector(n, 0.006 - 0.82 * h).addScaledVector(tan, -0.57 * h);   // (straight down, as the neck is carried)
-          const half = r === 0 ? -0.012 : Math.min(lerp(0.14, 0.065, i / N), Math.max(0.02, sculptNeckHalf(q.y, q.z))) + 0.01 + 0.007 * L;
-          return q.addScaledVector(side, -half);
-        }));
-        sheets.push(hairSheet(rows, (r, c, o) => up ? o.set(L - 1 || 0.3, 0.2, 0) : o.set(-1, 0, 0).addScaledVector(crestPts[c].n, 0.55), L * 0.37, L * 0.37 + (up ? 9 : 5.5)));
-      }
-      if (!up) {
-        // a little hair stands along the crest itself and tips over to the near side, so the mane shows from both sides
-        const rows = [0, 1, 2, 3].map(r => crestPts.map(({ c, n, tan, k }) => { const f = r / 3, h = 0.075 * B.maneL * k; return c.clone().addScaledVector(n, 0.02 * Math.sin(f * Math.PI) + 0.004 - 0.6 * h * f * f).addScaledVector(side, 0.012 + (0.035 + 0.5 * h) * f).addScaledVector(tan, -0.1 * h * f); }));
-        sheets.push(hairSheet(rows, (r, c, o) => o.set(1, 0, 0).addScaledVector(crestPts[c].n, 0.8), 0.2, 0.2 + 7));
-      }
-      put(neck, sheets);
-      // forelock: a lock from the poll down the forehead, lying on the skin between the eyes
-      if (B.forelock > 0) {
-        const S = SCULPT.headTable, z0 = S.zEye - 0.09, len = 0.15 * Math.pow(B.forelock, 0.7), fl = [], top = S.top;
-        for (let L = 0; L < 3; L++) {
-          const rows = [], x0 = (L - 1) * 0.014;
-          for (let r = 0; r < 6; r++) {
-            const f = r / 5, z = z0 + len * f * (1 - 0.12 * L), w = lerp(0.034, 0.02, f) * (1 + 0.25 * L), row = [];
-            for (let c = 0; c < 5; c++) { const x = x0 * (1 + f) + (c / 4 - 0.5) * 2 * w; row.push(new V3(x, top(z) + 0.003 + 0.004 * L + 0.004 * Math.sin(f * Math.PI) - 2.2 * x * x, z)); }
-            rows.push(row);
-          }
-          fl.push(hairSheet(rows, (r, c, o) => o.set((c / 4 - 0.5) * 0.9, 1, 0.15), L * 0.41, L * 0.41 + 0.45));
-        }
-        put(head, fl);
-      }
-    }
     if (B.forelock > 0 && !cards) {
       const fl = [];
       for (let i = 0; i < 11; i++) {
@@ -3290,7 +3465,7 @@ function buildHorse(B, opts = {}) {
   }
 
   const R = { B, root: horse, body, neck, head, jaw, ears, tailSegs, legs, wings, mats, lift: 1.30 * (k - 1), extras: [] };
-  R.hairFlow = hairFlow || null;
+  R.hairFlow = null;
   if (sculpt) {
     // the tube-built skin that the sculpted body replaces (hair, feathers, horns and wings stay)
     const skinMats = new Set([coatMat, hoofMat, eyeMat, nostrilMat]);
@@ -3332,31 +3507,8 @@ function buildHorse(B, opts = {}) {
         const z = S.zEye + (v.z - 0.14 * HL) * k, r = Math.max(0, S.env(z, th) + off * 0.8 + 0.003);
         return v.set(Math.cos(th) * r, S.cy(z) + Math.sin(th) * r, z);
       };
-      // the headpiece and the cheek straps are made afresh, led by where the sculpt's eye, ears and mouth are: a strap is a
-      // ribbon laid on the skin along a path given as (how far along the head, how far round it)
-      const ribbon = (path, w, n = 18) => {
-        const pos = [], idx = [], at = (z, th, o) => { const r = S.env(z, th) + 0.004; o.set(Math.cos(th) * r, S.cy(z) + Math.sin(th) * r, z); return o; };
-        const a = new V3(), b = new V3(), c = new V3(), t = new V3(), nr = new V3(), sd = new V3();
-        for (let i = 0; i <= n; i++) {
-          const [z, th] = path(i / n), [z0, th0] = path(Math.max(0, i - 1) / n), [z1, th1] = path(Math.min(n, i + 1) / n);
-          at(z, th, c); t.subVectors(at(z1, th1, a), at(z0, th0, b)).normalize();
-          nr.set(Math.cos(th), Math.sin(th), 0); sd.crossVectors(t, nr).normalize();
-          for (const e of [-1, 1]) pos.push(c.x + sd.x * e * w / 2, c.y + sd.y * e * w / 2, c.z + sd.z * e * w / 2);
-          if (i < n) { const q = i * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
-        }
-        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); return g;
-      };
-      const made = new Set();
-      if (R.tack) {
-        const [ring, ...cheeks] = R.tack.parts.bridle, bit = R.tack.bits[0].position.clone(); move(bit);
-        const zB = bit.z - 0.02, thB = Math.atan2(bit.y - S.cy(bit.z), Math.abs(bit.x)) + 0.25, zJ = S.zEye - SCULPT.BROW, thJ = S.thEye + 0.05;
-        const set = (m, geos) => { m.geometry.dispose(); m.geometry = mergeGeometries(geos); m.geometry.computeVertexNormals(); made.add(m); };
-        // browband across the forehead in front of the ears; cheek straps from its ends, bowed back round under the eyes, to the bit
-        set(ring, [ribbon((u) => [zJ, lerp(thJ, Math.PI - thJ, u)], 0.022, 24)]);
-        cheeks.forEach((m, i) => set(m, [ribbon((u) => { const q = 1 - u, th = q * q * thJ + 2 * q * u * (S.thEye - SCULPT.CHEEK) + u * u * thB; return [q * q * zJ + 2 * q * u * (S.zEye + 0.01) + u * u * zB, i ? Math.PI - th : th]; }, 0.018, 20)]));
-      }
       for (const c of head.children) {
-        if (c === jaw || ears.includes(c) || R.loftSkin.includes(c) || c.userData.fitted || made.has(c)) continue;
+        if (c === jaw || ears.includes(c) || R.loftSkin.includes(c) || R.tack?.parts.bridle.includes(c) || R.tack?.parts.noseband.includes(c) || R.tack?.parts.flash.includes(c)) continue;
         if (c.isMesh && c.position.lengthSq() === 0 && c.quaternion.w === 1 && c.scale.x === 1) {
           const a = c.geometry.attributes.position;
           for (let i = 0; i < a.count; i++) { move(v.fromBufferAttribute(a, i)); a.setXYZ(i, v.x, v.y, v.z); }
@@ -3868,10 +4020,17 @@ function updateTack(R, s, g, dt, time) {
       const tt = (i + 1) / 6, it = 1 - tt;
       const nx = it * it * _w1.x + 2 * it * tt * _wc.x + tt * tt * _w2.x, ny = it * it * _w1.y + 2 * it * tt * _wc.y + tt * tt * _w2.y, nz = it * it * _w1.z + 2 * it * tt * _wc.z + tt * tt * _w2.z;
       const m = t.reins[k][i];
-      m.position.copy(prev); _b.set(nx, ny, nz); _d.subVectors(_b, prev); m.scale.set(1, _d.length(), 1); m.quaternion.setFromUnitVectors(_Y, _d.normalize());
-      prev = _a.set(nx, ny, nz);
+      m.position.copy(prev); _b.set(nx, ny, nz); if (i < 5 && R.mane) besideNeck(R, _b, k ? -1 : 1); _d.subVectors(_b, prev); m.scale.set(1, _d.length(), 1); m.quaternion.setFromUnitVectors(_Y, _d.normalize());
+      prev = _a.copy(_b);
     }
   }
+}
+// a point of a rein (world space) that would lie inside the sculpted neck is moved out to its skin, on that rein's side
+const _bn = new V3();
+function besideNeck(R, p, side) {
+  _bn.copy(p); R.neck.worldToLocal(_bn).applyMatrix4(SCULPT.bind1 ??= SCULPT.bindInv[1].clone().invert());
+  const out = MOULD.side(_bn.z, _bn.y), x = (out + 0.022) * (1 - sstep(0.98, 1.08, _bn.z));
+  if (out > 0 && _bn.x * side < x) { _bn.x = side * x; p.copy(_bn.applyMatrix4(SCULPT.bindInv[1])); R.neck.localToWorld(p); }
 }
 // sit the person exactly in this horse's saddle
 function seatPerson(P, R) {
@@ -4537,6 +4696,7 @@ const newRigState = (x = 0, z = 0, yaw = 0) => ({
 
 // One step of a horse: locomotion, jumping, terrain, gait animation and leg IK.
 // ctl: { target (m/s), turnIn (-1..1), player (bool), vol (0..1 sound level) }
+const _hp = new V3(), _hx = new V3(1, 0, 0);
 function updateRig(R, s, ctl, dt, time) {
   const { root: horse, body, legs, neck, head, ears, tailSegs, B } = R;
   const k = B.k, SM = B.speed, S = B.S;
@@ -4807,6 +4967,8 @@ function updateRig(R, s, ctl, dt, time) {
     + ch * 0.1 * Math.sin(s.chew - 0.6) - 0.12 * tug;
   head.rotation.y = s.turn * 0.15;
   head.rotation.z = ch * 0.08 * Math.sin(s.chew * 0.5); // side-to-side grind
+  // a sculpted head turns where it meets the neck, not about the middle of the face
+  if (R.headAt) { const k = head.scale.x; _hp.copy(SCULPT.NAPE).multiplyScalar(k).applyEuler(head.rotation); head.position.copy(SCULPT.NAPE).multiplyScalar(k).applyAxisAngle(_hx, SCULPT_POSE.head).sub(_hp).add(R.headAt); }
 
   // ears: forward when moving, random flicks when idle
   for (const e of ears) {
@@ -4814,9 +4976,10 @@ function updateRig(R, s, ctl, dt, time) {
     u.t -= dt;
     if (u.t < 0) { u.t = 1.5 + Math.random() * 4; u.target = (Math.random() - 0.3) * 0.7; }
     const pin = Math.max(s.alert, KK ? 1 : 0);                 // ears pinned flat back when upset
-    const goal = lerp(aSpd > 0.5 ? -0.2 + (-s.turn * u.sx) * 0.2 : u.target, 1.5, pin);
+    const goal = lerp(aSpd > 0.5 ? -0.2 + (-s.turn * u.sx) * 0.2 : u.target, -0.3, pin);
     u.cur = damp(u.cur, goal, 5, dt);
-    e.rotation.x = u.base + u.cur * 0.5;
+    u.pin = damp(u.pin ?? 0, pin, 5, dt);
+    e.rotation.x = u.base + u.cur * 0.5 - u.pin * 0.95;
     e.rotation.y = u.sx * (u.cur * 0.6 + 0.15);
     e.rotation.z = -u.sx * u.spread;
   }
