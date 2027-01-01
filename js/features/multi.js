@@ -22,12 +22,12 @@ export function init(SU) {
   // ------------------------------------------------------------------ what I send: one small array, 15 times a second
   // [horse, person, mode, hx, hz, hyaw, hspeed, jumpHeight, rearing, px, pz, pyaw, pspeed, my clock, flying]
   // flying: 0 on the ground, else the height of a winged animal in the air + 1000 (older versions simply ignore it);
-  // negative: standing on something high up (a planet), -(height + 1000)
+  // negative: standing on something high up (a planet, the castle's walls), -(height + 1000). Last: how high you stand, on foot
   function snapshot() {
     const P = SU.player, s = SU.st, h = SU.horse; if (!P || !s || !h) return null;
     return [h.i, Math.max(0, SU.PERSONS.indexOf(P.look)), MODES.indexOf(P.mode),
       r2(s.x), r2(s.z), r3(s.yaw), r2(s.speed), s.jump && !s.jump.fall && s.jump.state !== 'land' ? r2(s.jump.h) : 0, s.rear ? 1 : 0,
-      r2(P.x), r2(P.z), r3(P.yaw), r2(P.speed), r3(nowS()), s.fly ? r2(s.rootY) + 1000 : s.rootY - SU.world.groundH(s.x, s.z) > 30 ? -(r2(s.rootY) + 1000) : 0];
+      r2(P.x), r2(P.z), r3(P.yaw), r2(P.speed), r3(nowS()), s.fly ? r2(s.rootY) + 1000 : !s.jump && s.rootY - SU.world.groundH(s.x, s.z) > 1.5 ? -(r2(s.rootY) + 1000) : 0, r2(P.y ?? 0)];
   }
 
   // ------------------------------------------------------------------ the friends I see
@@ -151,7 +151,7 @@ export function init(SU) {
       s.rootY = alt;
     } else if (s.fly) { s.fly = null; s.rootY = perch ?? SU.world.groundH(cur[3], cur[4]); }
     else if (perch != null) s.rootY = perch;
-    else if (s.rootY - SU.world.groundH(cur[3], cur[4]) > 30) s.rootY = SU.world.groundH(cur[3], cur[4]);
+    else if (!s.jump && s.rootY - SU.world.groundH(cur[3], cur[4]) > 1.5) s.rootY = SU.world.groundH(cur[3], cur[4]);
     s.x = cur[3]; s.z = cur[4]; s.yaw = cur[5]; s.speed = cur[6];
     if (cur[7] > 0 && !G.lastJ && !s.jump) s.jump = { state: 'prep', t: 0, y: 0, vy: 0, T: 1, h: cur[7] };
     G.lastJ = cur[7];
@@ -164,7 +164,7 @@ export function init(SU) {
     R.root.visible = G.shown = !(free && Math.hypot(mine.x - s.x, mine.z - s.z) < 2.5);
     if (G.shown) SU.updateRig(R, s, c, dt, time);
 
-    if (P.mode === 'free') { P.x = cur[9]; P.z = cur[10]; P.yaw = cur[11]; SU.actions.placeFree(P); SU.poseStanding(P, cur[12], dt, null); }
+    if (P.mode === 'free') { P.x = cur[9]; P.y = B[15] ?? -1e3; P.z = cur[10]; P.yaw = cur[11]; SU.actions.placeFree(P); SU.poseStanding(P, cur[12], dt, null); }
     P.headG.getWorldPosition(_v); G.label.position.set(_v.x, _v.y + 0.42, _v.z);
     G.label.visible = dist < 60;
   }

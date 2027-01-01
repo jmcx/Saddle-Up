@@ -1,5 +1,4 @@
-// What makes the bay an adventure: the volcano's lava, smoke and eruptions, a castle on a rock in the sea (a winged animal can land in
-// its courtyard), sea stacks and a rock arch, hot-air balloons, a tall ship under sail, and clouds that hang on the mountains.
+// What makes the bay an adventure: the volcano's lava, smoke and eruptions, the castle's rock, sea stacks and a rock arch, hot-air balloons, a tall ship under sail, and clouds that hang on the mountains.
 export function init(SU) {
   const { THREE, scene, camera, mergeGeometries, util: { clamp, lerp, TAU } } = SU, W = SU.world, I = W.ISLE, SEA = W.SEA.level;
   const V3 = THREE.Vector3, v = new V3(), q = new THREE.Quaternion(), sc = new V3(), m4 = new THREE.Matrix4(), col = new THREE.Color(), UP = new V3(0, 1, 0);
@@ -30,53 +29,24 @@ export function init(SU) {
   const rockMat = faced(tex('assets/mountains/rock.jpg'), 17, tex('assets/mountains/turf.jpg'), 12);
 
   // ------------------------------------------------------------------ rocks in the sea. crag: a column with cliffs all round and a flat top
-  function crag(x, z, r, top, { foot = 1.5, lean = 0, round = true } = {}) {
-    const g = new THREE.CylinderGeometry(1, 1, 1, 56, 34, false), p = g.attributes.position, base = SEA - 9, hgt = top - base, s0 = x * 0.13 + z * 0.07;
+  function crag(x, z, r, top, { foot = 1.5, lean = 0, round = true, edge = null } = {}) {
+    const g = new THREE.CylinderGeometry(1, 1, 1, edge ? 120 : 56, 34, false), p = g.attributes.position, base = SEA - 9, hgt = top - base, s0 = x * 0.13 + z * 0.07;
     for (let i = 0; i < p.count; i++) {
       const px = p.getX(i), pz = p.getZ(i), t = p.getY(i) + 0.5, a = Math.atan2(pz, px), d = Math.hypot(px, pz), y = base + t * hgt;
-      const ledge = 0.09 * Math.sin(t * 21 + 2 * Math.sin(a * 2 + s0)), prof = lerp(foot, 1, Math.pow(t, 0.55)) + ledge * (1 - t * t), n = wob(Math.cos(a) * 2.2 + s0, y * 0.055, Math.sin(a) * 2.2) * 0.17;
+      const ledge = (edge ? 0.012 : 0.09) * Math.sin(t * 21 + 2 * Math.sin(a * 2 + s0)), prof = lerp(foot, 1, Math.pow(t, 0.55)) + ledge * (1 - t * t), n = lerp(wob(Math.cos(a) * (edge ? 4 : 2.2) + s0, y * 0.055, Math.sin(a) * (edge ? 4 : 2.2)) * (edge ? 0.075 + 0.05 * Math.sin(a * 9 + y * 0.16) * Math.sin(a * 23 + 2) : 0.17), edge ? edge(a) / r - 1 : 0, edge ? clamp(t * 2 - 1, 0, 1) : 0);
       const cap = round && t > 0.72 ? Math.sqrt(Math.max(0.02, 1 - Math.pow((t - 0.72) / 0.28, 2) * 0.97)) : 1, rr = r * d * (prof + n) * cap;
       p.setXYZ(i, x + Math.cos(a) * rr + lean * t * r, y + (round ? n * 6 * t : 0), z + Math.sin(a) * rr);
     }
     g.computeVertexNormals(); return paint(g, 0xffffff, (_, y) => lerp(0.5, 1, clamp((y - SEA) / 2.2, 0, 1)) * 1.15);        // dark where the waves wet it
   }
-  const CASTLE = { x: 196, z: 306, y: 34, r: 30 };
-  add([crag(CASTLE.x, CASTLE.z, 40, CASTLE.y, { round: false }),
-    crag(262, 262, 9, 21, { lean: 0.3 }), crag(146, 350, 13, 27), crag(118, 318, 6, 11), crag(282, 250, 5, 9),
+  const CASTLE = W.CASTLE;      // (its lawn and everything on it: js/features/castle.js)
+  add([crag(CASTLE.x, CASTLE.z, CASTLE.r, CASTLE.y - 0.3, { round: false, foot: 1.28, edge: W.rockEdge }),
+    crag(300, 392, 9, 21, { lean: 0.3 }), crag(84, 396, 13, 27), crag(66, 370, 6, 11), crag(318, 408, 5, 9),
     crag(262, -250, 12, 30, { lean: 0.25 }), crag(285, -272, 7, 17), crag(236, -284, 8, 22, { lean: -0.3 }), crag(215, -262, 4.5, 8)], rockMat);
   {   // the arch: a bent, lumpy tube from the sea to the sea
     const c = new THREE.CatmullRomCurve3([[-30, -12, 0], [-25, 8, 1], [-15, 23, 2], [0, 28, 0], [15, 22, -2], [22, 6, -1], [25, -12, 0]].map(a => new V3(...a))), g = new THREE.TubeGeometry(c, 60, 6.5, 18), p = g.attributes.position, n = g.attributes.normal;
     for (let i = 0; i < p.count; i++) { const k = wob(p.getX(i) * 0.14, p.getY(i) * 0.14, p.getZ(i) * 0.14) * 1.7; p.setXYZ(i, p.getX(i) + n.getX(i) * k, p.getY(i) + n.getY(i) * k * 0.7, p.getZ(i) + n.getZ(i) * k * 1.3); }
     g.computeVertexNormals(); g.rotateY(0.7); g.translate(330, SEA, -298); add([paint(g, 0xffffff, (_, y) => lerp(0.5, 1, clamp((y - SEA) / 2.2, 0, 1)) * 1.15)], rockMat);
-  }
-
-  // ------------------------------------------------------------------ the castle in the sea
-  {
-    const S = [], T = [], G = [], stone = 0xffffff, { x: X, y: Y, z: Z, r } = CASTLE;
-    const tower = (x, z, rad, h, roof) => {
-      S.push(paint(at(cyl(rad, rad * 1.12, h + 3, 20), x, h / 2 - 1.5, z), stone), paint(at(cyl(rad * 1.16, rad, 1.1, 20), x, h + 0.5, z), stone));
-      for (let i = 0; i < 10; i++) { const a = i / 10 * TAU; S.push(paint(at(box(0.5, 1.1, rad * 0.42), x + Math.cos(a) * rad * 1.08, h + 1.5, z + Math.sin(a) * rad * 1.08, -a), stone)); }
-      if (roof) { T.push(paint(at(new THREE.ConeGeometry(rad * 1.12, roof, 20), x, h + 1 + roof / 2, z), 0x35507c)); G.push(paint(at(cyl(0.06, 0.06, 3.2, 5), x, h + roof + 2.2, z), 0x6b5b45), paint(at(box(1.9, 0.9, 0.05), x + 0.98, h + roof + 3.2, z), 0xd63a2e)); }
-      for (let k = 0; k < 3; k++) { const a = k * 2.1 + x, y = h * (0.45 + 0.18 * k); G.push(paint(at(box(0.16, 1.2, 0.5), x + Math.cos(a) * rad * 1.02, y, z + Math.sin(a) * rad * 1.02, -a), 0xffd27a)); }
-    };
-    const N = 6, P = Array.from({ length: N }, (_, i) => { const a = i / N * TAU + 0.3; return [Math.cos(a) * r * 0.86, Math.sin(a) * r * 0.86]; });
-    P.forEach(([x, z], i) => {
-      tower(x, z, 3.1, 13 + (i % 3) * 2.5, 6 + (i % 2) * 2);
-      const [x2, z2] = P[(i + 1) % N], L = Math.hypot(x2 - x, z2 - z), a = Math.atan2(z2 - z, x2 - x), mx = (x + x2) / 2, mz = (z + z2) / 2;
-      S.push(paint(at(box(L, 10, 1.7), mx, 4, mz, -a), stone));
-      for (let k = 1; k < L / 2 - 1; k++) S.push(paint(at(box(1.05, 1.1, 0.5), x + (x2 - x) * k * 2 / L, 9.5, z + (z2 - z) * k * 2 / L, -a), stone));
-    });
-    // the keep stands at the back; the courtyard is free for hooves to land
-    const kx = 9, kz = 12; S.push(paint(at(box(13, 22, 9.5), kx, 10, kz), stone), paint(at(box(8, 12, 8), kx - 9, 5, kz + 1), stone)); tower(kx + 6.5, kz - 4.5, 2.5, 29, 8); tower(kx - 6.5, kz + 3, 2.2, 25, 7); tower(kx, kz, 3.6, 33, 10);
-    const gable = new THREE.ConeGeometry(7.2, 6, 4); gable.rotateY(Math.PI / 4); gable.scale(0.86, 1, 0.9); T.push(paint(at(gable, kx - 9, 14, kz + 1), 0x35507c));
-    for (let i = 0; i < 4; i++) for (const y of [8, 14]) G.push(paint(at(box(0.9, 1.7, 0.2), kx - 4.5 + i * 3, y, kz - 4.8), 0xffd27a));
-    const stoneMat = faced(tex('assets/build/stone_diff.jpg'), 3.2); stoneMat.color.setRGB(2.1, 1.95, 1.7);
-    for (const m of [add(S, stoneMat), add(T, painted), add(G, painted)]) m.position.set(X, Y, Z);
-    const yard = new THREE.Mesh(new THREE.CircleGeometry(r * 0.84, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: (() => { const t = tex('assets/build/stone_diff.jpg'); t.repeat.set(14, 14); return t; })(), color: 0xcfc4b0, roughness: 0.95 }));
-    yard.position.set(X, Y + 0.06, Z); yard.receiveShadow = true; scene.add(yard);
-    W.SPACE.platforms.push({ x: X, y: Y + 0.03, z: Z, r: r * 1.0, h: 0.03 });
-    let seen = false;
-    SU.onUpdate(() => { const s = SU.st; if (!seen && !s.fly && Math.abs(s.rootY - Y) < 1 && Math.hypot(s.x - X, s.z - Z) < r) { seen = true; SU.toast('🏰 Tu as découvert le château de la baie !', 'good'); } }, { near: { x: X, z: Z, r: 60 }, hz: 4 });
   }
 
   // ------------------------------------------------------------------ soft puffs that turn to face you (clouds, smoke, steam)
