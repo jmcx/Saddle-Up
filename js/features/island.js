@@ -8,6 +8,7 @@ import { makeAnimal } from './pasture/rig.js';
 export function init(SU) {
   const { THREE, scene, mergeGeometries, util: { clamp, lerp, damp, smooth, TAU } } = SU, W = SU.world, I = W.ISLE, SEA = W.SEA;
   if (!I || !SEA) return;
+  const { scan, scatterLOD } = SU;
   const V3 = THREE.Vector3, FX = I.x + I.farm.x, FZ = I.z + I.farm.z, FY = I.farm.y;
   const col = new THREE.Color(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new V3(), sc = new V3(), UP = new V3(0, 1, 0), eu = new THREE.Euler();
   let seed = 20261;
@@ -30,11 +31,43 @@ export function init(SU) {
   const merged = (list, mat, cast = true) => { const m = new THREE.Mesh(mergeGeometries(list), mat); m.castShadow = cast; m.receiveShadow = true; return m; };
   const baked = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
   const leafy = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });
+  // what is built wears scanned materials (assets/build): each piece is sorted by its colour into plaster, clay tiles, planks or
+  // stone, and mapped in metres from whichever way each face looks (tiles always run down the slope of a roof)
+  const KIND = new Map(), REP = { plaster: 0.45, tiles: 0.42, planks: 0.8, stone: 0.5 }, TINT = { plaster: 0.96, tiles: 1.0, planks: 0.9, stone: 1.0 };
+  const boxUV = (g, k) => {
+    const p = g.attributes.position, uv = g.attributes.uv, a = new V3(), b = new V3(), c = new V3();
+    for (let t = 0; t < p.count; t += 3) {                       // one way of looking per triangle (the pieces are not indexed)
+      a.fromBufferAttribute(p, t); b.fromBufferAttribute(p, t + 1).sub(a); c.fromBufferAttribute(p, t + 2).sub(a); b.cross(c).normalize();
+      const ax = Math.abs(b.x), ay = Math.abs(b.y), az = Math.abs(b.z);
+      for (let i = t; i < t + 3; i++) {
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        if (ay > 0.55) ax > az ? uv.setXY(i, z * k, x * k * Math.sign(b.x)) : uv.setXY(i, x * k, -z * k * Math.sign(b.z || 1));
+        else if (ax > az) uv.setXY(i, z * k, y * k); else uv.setXY(i, x * k, y * k);
+      }
+    }
+    return g;
+  };
+  const built = (P, x, y, z) => {
+    const by = {}; for (const g of P) (by[g.userData.kind ?? ''] ??= []).push(g);
+    for (const kind in by) {
+      const mat = kind ? new THREE.MeshStandardMaterial({ ...scan.pbr('assets/build/' + kind, 1), vertexColors: true }) : baked;
+      if (kind) by[kind].forEach(g => boxUV(g, REP[kind]));
+      const m = merged(by[kind], mat); m.position.set(x, y, z); scene.add(m);
+    }
+  };
+  const put = (P, painted) => (g, hex, ...pos) => {              // painted: colours that are paint on plaster (they keep their colour)
+    g = at(g, ...pos); const kind = KIND.get(hex) ?? (painted?.includes(hex) ? 'plaster' : undefined);
+    if (!kind) { P.push(paint(g, hex)); return; }
+    const dark = hex === C.woodD || hex === C.tileD ? 0.62 : 1; if (KIND.has(hex)) col.setScalar(TINT[kind] * dark); else col.set(hex);
+    g = paint(g, col.getHex()); g.userData.kind = kind; P.push(g);
+  };
   const C = { wall: 0xf3ead9, tile: 0xb5532f, tileD: 0x9a4326, wood: 0x7a5636, woodD: 0x4f3622, stone: 0xa39684, blue: 0x2f6fa8, water: 0x3f8fa8, hay: 0xd6b558, iron: 0x7d8288, red: 0xc23a2e, glass: 0xfff3b8 };
+
+  for (const [k, kind] of [['wall', 'plaster'], ['tile', 'tiles'], ['tileD', 'tiles'], ['wood', 'planks'], ['woodD', 'planks'], ['stone', 'stone']]) KIND.set(C[k], kind);
 
   // ------------------------------------------------------------------ the ranch (metres from its middle; +z is north)
   {
-    const P = [], add = (g, hex, ...pos) => P.push(paint(at(g, ...pos), hex));
+    const P = [], add = put(P);
     const solid = (x0, x1, z0, z1) => W.walls.push({ minX: FX + x0, maxX: FX + x1, minZ: FZ + z0, maxZ: FZ + z1 });
     const post = (x, z, r = 0.16, h = Infinity) => W.colliders.push({ type: 'post', x: FX + x, z: FZ + z, y: FY, r, h });
     // the open shelter: back wall to the north, three standings open to the south
@@ -44,7 +77,6 @@ export function init(SU) {
     for (const x of [-13, -4, 4, 13]) { add(box(0.28, 3.0, 0.28), C.woodD, x, 1.5, 13.4); post(x, 13.4, 0.2); }
     add(box(26.8, 0.24, 0.3), C.woodD, 0, 3.05, 13.4);
     add(box(27.6, 0.16, 8.6), C.tile, 0, 3.72, 16.6, 0, -0.17);                         // the roof slopes down to the front
-    for (let i = 0; i < 27; i++) add(cyl(0.11, 0.11, 8.6, 6), i % 2 ? C.tile : C.tileD, -13.2 + i * 1.015, 3.83, 16.6, 0, Math.PI / 2 - 0.17);   // tile ridges
     for (const x of [-8, 0, 8]) { add(box(1.4, 0.5, 0.5), C.wood, x + 2.6, 0.55, 19.6); add(box(1.25, 0.06, 0.38), C.water, x + 2.6, 0.79, 19.6); add(box(1.1, 0.6, 0.8), C.hay, x - 2.6, 0.3, 19.4); }
     // the house
     const HX = -23, HZ = -10;
@@ -86,7 +118,7 @@ export function init(SU) {
     for (const y of [2, 4.3, 6.6]) { const w = lerp(2.05, 0.35, y / TH); for (const s of [-1, 1]) { add(box(w, 0.05, 0.05), C.iron, WX, y, WZ + s * w / 2); add(box(0.05, 0.05, w), C.iron, WX + s * w / 2, y, WZ); } }
     add(box(0.5, 0.5, 0.9), C.iron, WX, TH + 0.1, WZ); add(box(0.04, 0.9, 1.5), C.red, WX, TH + 0.2, WZ + 1.6); add(cyl(0.03, 0.03, 1.4, 5), C.iron, WX, TH + 0.15, WZ + 0.9, 0, Math.PI / 2);
     add(cyl(0.9, 0.9, 1.0, 14), C.stone, WX + 2.6, 0.5, WZ - 0.5); add(cyl(0.75, 0.75, 0.05, 14), C.water, WX + 2.6, 0.95, WZ - 0.5); post(WX + 2.6, WZ - 0.5, 0.95); post(WX, WZ, 0.9);
-    const ranch = merged(P, baked); ranch.position.set(FX, FY, FZ); scene.add(ranch);
+    built(P, FX, FY, FZ);
 
     // the wheel: a ring of blades facing south (towards the yard)
     const B = [];
@@ -106,12 +138,12 @@ export function init(SU) {
   // ------------------------------------------------------------------ the lighthouse on the west cape, and a signpost on the home shore
   const light = (() => {
     const a = Math.PI + 0.42; let r = 60; while (isleD(I.x + Math.cos(a) * r, I.z + Math.sin(a) * r) > 16 && r < 200) r += 1;
-    const x = I.x + Math.cos(a) * r, z = I.z + Math.sin(a) * r, y = W.baseH(x, z), P = [], add = (g, hex, ...pos) => P.push(paint(at(g, ...pos), hex));
+    const x = I.x + Math.cos(a) * r, z = I.z + Math.sin(a) * r, y = W.baseH(x, z), P = [], add = put(P, [C.red, 0xf6f1e6]);
     add(cyl(2.3, 2.6, 1.2, 18), C.stone, 0, 0.6, 0);
     for (let i = 0; i < 5; i++) add(cyl(1.75 - (i + 1) * 0.17, 1.75 - i * 0.17, 2.6, 18), i % 2 ? C.red : 0xf6f1e6, 0, 2.5 + i * 2.6, 0);
     add(cyl(1.5, 1.5, 0.2, 18), C.iron, 0, 14.3, 0); add(cyl(0.75, 0.75, 1.5, 12), C.glass, 0, 15.15, 0); add(new THREE.ConeGeometry(1.15, 1.1, 12), C.red, 0, 16.45, 0);
     add(box(0.9, 1.9, 0.2), C.blue, 0, 2.2, 2.42);
-    const m = merged(P, baked); m.position.set(x, y - 0.3, z); scene.add(m);
+    built(P, x, y - 0.3, z);
     W.colliders.push({ type: 'tree', x, z, y, r: 2.7, h: Infinity });
     return { x, z, y };
   })();
@@ -150,6 +182,21 @@ export function init(SU) {
     im.count = i; im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); scene.add(im);
     return im;
   }
+  // scanned plants (assets/plants: Poly Haven scans, CC0, cut down by tools/build_tree.py and tools/build_prop.py) take the places of
+  // the simple ones once their files have arrived: swap(simple, K, pieces) stands the pieces where the simple ones stood, K times the scan's size
+  const swap = (im, K, pieces, dy = 0) => {
+    for (const { geo, mat, depth, lo, loDist, tint } of pieces) {
+      const n = new THREE.InstancedMesh(geo, mat, im.count), k = new THREE.Matrix4().makeTranslation(0, dy, 0).scale(v.set(K, K, K));
+      for (let i = 0; i < im.count; i++) {
+        im.getMatrixAt(i, m4); n.setMatrixAt(i, m4.multiply(k));
+        if (tint) { const h = rnd(); n.setColorAt(i, col.setRGB(tint[0] * (0.82 + 0.18 * h), tint[1] * (0.85 + 0.15 * rnd()), tint[2] * (0.8 + 0.2 * h))); }
+      }
+      if (depth) n.customDepthMaterial = depth;
+      scatterLOD(n, lo === undefined ? null : lo, loDist);
+    }
+    scene.remove(im); im.dispose();
+  };
+  const P_ = 'assets/plants/', later = (what, p) => p.catch((e) => console.warn('scanned ' + what + ' not loaded, keeping the simple ones', e));
   // palm: a leaning ringed trunk, a crown of drooping fronds, a few coconuts
   const palmGeo = (() => {
     const P = [], H = 7, lean = (y) => 0.028 * y * y;
@@ -168,7 +215,18 @@ export function init(SU) {
     for (let k = 0; k < 3; k++) P.push(paint(at(ball(0.15, 7, 5), lean(H) + Math.cos(k * 2.1) * 0.22, H - 0.28, Math.sin(k * 2.1) * 0.22), 0x5a3f26));
     return mergeGeometries(P);
   })();
-  scatter(palmGeo, leafy, 58, (x, z, d) => ((d > 9 && d < 34) || (dLagoon(x, z) > I.lagoon.r + 5 && dLagoon(x, z) < I.lagoon.r + 16) || (dFarm(x, z) > I.farm.r && dFarm(x, z) < I.farm.r + 12 && rnd() < 0.3)) && dFarm(x, z) > I.farm.r - 1 && dHill(x, z) > 30, { k0: 0.75, k1: 1.3, r: 0.3 });
+  const palms = scatter(palmGeo, leafy, 58, (x, z, d) => ((d > 9 && d < 34) || (dLagoon(x, z) > I.lagoon.r + 5 && dLagoon(x, z) < I.lagoon.r + 16) || (dFarm(x, z) > I.farm.r && dFarm(x, z) < I.farm.r + 12 && rnd() < 0.3)) && dFarm(x, z) > I.farm.r - 1 && dHill(x, z) > 30, { k0: 0.75, k1: 1.3, r: 0.3 });
+  // (modelled: a coconut palm with real leaflets, tools/build_palm.py; its bark is a Poly Haven scan)
+  later('palms', Promise.all([scan.load(P_ + 'palm_hi.glb'), scan.load(P_ + 'palm_lo.glb')]).then(([hi, lo]) => {
+    const trunk = scan.bark(P_ + 'palm_trunk'); for (const k of ['map', 'normalMap', 'roughnessMap']) trunk[k].wrapS = trunk[k].wrapT = THREE.RepeatWrapping;
+    const frond = new THREE.MeshStandardMaterial({ map: scan.tex(P_ + 'palm_frond_diff.jpg', true), normalMap: scan.tex(P_ + 'palm_frond_nor_gl.jpg'), roughness: 0.55, side: THREE.DoubleSide });
+    const nut = new THREE.MeshStandardMaterial({ color: 0x4a3420, roughness: 0.8 });
+    swap(palms, 1.05, [
+      { geo: hi.fronds, mat: frond, lo: { geometry: lo.fronds, material: frond } },
+      { geo: hi.trunk, mat: trunk, lo: { geometry: lo.trunk, material: trunk } },
+      { geo: hi.nuts, mat: nut, lo: {}, loDist: 60 },
+    ]);
+  }));
   // acacia: a forked trunk under a wide flat crown
   const acaciaGeo = (() => {
     const P = [paint(at(cyl(0.16, 0.28, 2.6, 7), 0, 1.3, 0), 0x5e4a36)];
@@ -179,7 +237,15 @@ export function init(SU) {
     }
     return mergeGeometries(P);
   })();
-  scatter(acaciaGeo, leafy, 26, (x, z, d) => d > 36 && dFarm(x, z) > I.farm.r + 8 && dLagoon(x, z) > I.lagoon.r + 14 && dHill(x, z) > 34, { k0: 0.8, k1: 1.35, r: 0.3 });
+  const acacias = scatter(acaciaGeo, leafy, 26, (x, z, d) => d > 36 && dFarm(x, z) > I.farm.r + 8 && dLagoon(x, z) > I.lagoon.r + 14 && dHill(x, z) > 34, { k0: 0.8, k1: 1.35, r: 0.3 });
+  later('island trees', Promise.all([scan.load(P_ + 'islandtree_hi.glb'), scan.load(P_ + 'islandtree_lo.glb')]).then(([hi, lo]) => {
+    const L = scan.leaves(P_ + 'islandtree_leaves.png'), bark = scan.bark(P_ + 'islandtree_trunk');
+    swap(acacias, 1.9, [
+      { geo: hi.leaves, mat: L.near, depth: L.depth, lo: { geometry: lo.leaves, material: L.far }, tint: [0.78, 0.86, 0.6] },
+      { geo: hi.trunk, mat: bark, lo: { geometry: lo.trunk, material: bark } },
+      ...(hi.twigs ? [{ geo: hi.twigs, mat: scan.twig, lo: {}, loDist: 45 }] : []),
+    ]);
+  }));
   // cactus: a ribbed column with one or two arms
   const cactusGeo = (() => {
     const rib = (x, y, z) => 0.82 + 0.18 * Math.cos(Math.atan2(z, x) * 8), P = [paint(at(cyl(0.2, 0.24, 2.5, 10), 0, 1.25, 0), 0x4e7c48, rib), paint(at(ball(0.2, 10, 6), 0, 2.5, 0), 0x4e7c48)];
@@ -188,13 +254,24 @@ export function init(SU) {
     }
     return mergeGeometries(P);
   })();
-  scatter(cactusGeo, baked, 44, (x, z, d) => d > 14 && dFarm(x, z) > I.farm.r + 3 && dLagoon(x, z) > I.lagoon.r + 8 && W.baseH(x, z) < 13, { k0: 0.6, k1: 1.5, r: 0.3, sink: 0.05 });
+  const cacti = scatter(cactusGeo, baked, 44, (x, z, d) => d > 14 && dFarm(x, z) > I.farm.r + 3 && dLagoon(x, z) > I.lagoon.r + 8 && W.baseH(x, z) < 13, { k0: 0.6, k1: 1.5, r: 0.3, sink: 0.05 });
+  // (scanned: quiver trees, the tree aloes of dry country)
+  later('quiver trees', Promise.all([scan.load(P_ + 'quiver_hi.glb'), scan.load(P_ + 'quiver_lo.glb')]).then(([hi, lo]) => {
+    const trunk = scan.bark(P_ + 'quiver_trunk'), leaf = new THREE.MeshStandardMaterial({ map: scan.tex(P_ + 'quiver_leaf_diff.jpg', true), normalMap: scan.tex(P_ + 'quiver_leaf_nor_gl.jpg'), roughness: 0.6, side: THREE.DoubleSide });
+    swap(cacti, 1.25, [{ geo: hi.trunk, mat: trunk, lo: { geometry: lo.trunk, material: trunk } }, { geo: hi.leaf, mat: leaf, lo: { geometry: lo.leaf, material: leaf } }]);
+  }));
   // red rocks, most of them on and around the hill
   const rockGeo = (() => { const g = ball(1, 8, 6), p = g.attributes.position; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const k = 0.78 + 0.34 * Math.sin(v.x * 3.3 + v.y * 2.1) * Math.sin(v.z * 2.9 + v.x); p.setXYZ(i, v.x * k, v.y * k * 0.62, v.z * k); } g.computeVertexNormals(); return paint(g, 0xa56f52, (x, y) => 0.75 + 0.25 * clamp(y + 0.5, 0, 1)); })();
-  scatter(rockGeo, baked, 70, (x, z, d) => d > 2 && dFarm(x, z) > I.farm.r + 2 && dLagoon(x, z) > I.lagoon.r + 2 && (dHill(x, z) < 52 || rnd() < 0.18), { k0: 0.35, k1: 1.9, r: 0.8, h: 0.55, type: 'rock', sink: 0.25, tilt: 0.25, hue: 0.12 });
+  const redRocks = scatter(rockGeo, baked, 70, (x, z, d) => d > 2 && dFarm(x, z) > I.farm.r + 2 && dLagoon(x, z) > I.lagoon.r + 2 && (dHill(x, z) < 52 || rnd() < 0.18), { k0: 0.35, k1: 1.9, r: 0.8, h: 0.55, type: 'rock', sink: 0.25, tilt: 0.25, hue: 0.12 });
+  later('boulders', scan.load(P_ + 'boulder_hi.glb').then((b) => swap(redRocks, 0.6, [{ geo: b.body, mat: scan.rock(P_ + 'boulder'), tint: [1.08, 0.95, 0.86] }], -0.3)));     // set a little into the ground
   // tufts of dry bush
   const bushGeo = (() => { const P = []; for (let k = 0; k < 5; k++) { const g = ball(rnd(0.3, 0.5), 7, 5); g.scale(1, 0.7, 1); P.push(paint(at(g, rnd(-0.4, 0.4), 0.28, rnd(-0.4, 0.4)), k % 2 ? 0x8f8a45 : 0xa39a52, (x, y) => 0.7 + 0.5 * clamp(y, 0, 0.6))); } return mergeGeometries(P); })();
-  scatter(bushGeo, baked, 90, (x, z, d) => d > 12 && dFarm(x, z) > I.farm.r + 1 && dLagoon(x, z) > I.lagoon.r + 5, { k0: 0.7, k1: 1.6, sink: 0.05 });
+  const bushes = scatter(bushGeo, baked, 90, (x, z, d) => d > 12 && dFarm(x, z) > I.farm.r + 1 && dLagoon(x, z) > I.lagoon.r + 5, { k0: 0.7, k1: 1.6, sink: 0.05 });
+
+  later('bushes', scan.load(P_ + 'bush_hi.glb').then((b) => {
+    const L = scan.leaves(P_ + 'bush.png', 0.3), stem = new THREE.MeshStandardMaterial({ map: L.map, roughness: 0.9 });
+    swap(bushes, 1.9, [{ geo: b.leaves, mat: L.near, depth: L.depth, lo: {}, loDist: 90, tint: [1.0, 0.98, 0.8] }, { geo: b.trunk, mat: stem, lo: {}, loDist: 60 }]);
+  }));
 
   // ------------------------------------------------------------------ flamingos in the lagoon
   const LX = I.x + I.lagoon.x, LZ = I.z + I.lagoon.z;

@@ -144,7 +144,7 @@ export function init(SU) {
   function apply(l) {
     level = Math.max(0, Math.min(levels.length - 1, l));
     const s = levels[level];
-    if (Math.abs(renderer.getPixelRatio() - s.pr) > 0.001) renderer.setPixelRatio(s.pr);
+    if (Math.abs(renderer.getPixelRatio() - s.pr) > 0.001) (gfx.setPixelRatio ?? ((pr) => renderer.setPixelRatio(pr)))(s.pr);
     gfx.grass.geometry.instanceCount = s.grass;
     const sh = gfx.sun.shadow;
     if (sh.mapSize.x !== s.shadow) { sh.mapSize.setScalar(s.shadow); if (sh.map) { sh.map.dispose(); sh.map = null; } }

@@ -46,15 +46,29 @@ export function init(SU) {
   const byId = Object.fromEntries(planets.map(p => [p.id, p]));
   const topAt = (p, x, z) => p.y + p.h * Math.sqrt(Math.max(0, 1 - ((x - p.x) ** 2 + (z - p.z) ** 2) / (p.r * p.r)));
   {
-    const parts = [];
+    // each planet wears a photographic map (Solar System Scope, CC BY 4.0; assets/planets): the Moon, Mars, Jupiter and Neptune as
+    // they are, two more tinted violet and green. Until a map has arrived (or if it cannot be had) the planet keeps its painted colours.
+    const tl = new THREE.TextureLoader(), TINT = { violet: 0xc9a4ff, green: 0x8fe08a, gas: 0xffffff, moon: 0xffffff, red: 0xffffff, blue: 0xffffff };
+    const map = (f, srgb = true) => { const t = tl.load('assets/planets/' + f); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
     for (const p of planets) {
-      parts.push(tint(new THREE.SphereGeometry(1, 40, 22), LOOKS[p.look]).scale(p.r, p.h, p.r).translate(p.x, p.y, p.z));
-      if (p.ring) parts.push(tint(new THREE.RingGeometry(p.r * 1.3, p.r * 1.95, 64, 3), (c, x, y) => c.set(0xf3e2b3).lerp(c2.set(0xa98455), 0.5 + 0.5 * Math.sin(Math.hypot(x, y) * 1.6)))
-        .rotateX(-Math.PI / 2).rotateZ(0.22).translate(p.x, p.y, p.z));
+      const geo = tint(new THREE.SphereGeometry(1, 48, 28), LOOKS[p.look]).scale(p.r, p.h, p.r);
+      const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, emissive: 0x2a2a44, emissiveIntensity: 0.5 });
+      tl.load('assets/planets/' + p.look + '.jpg', (t) => {
+        t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+        Object.assign(mat, { map: t, vertexColors: false, emissiveMap: t, emissive: new THREE.Color(TINT[p.look]).multiplyScalar(0.3), emissiveIntensity: 1 });
+        mat.color.set(TINT[p.look]); if (p.look !== 'gas' && p.look !== 'blue' && p.look !== 'green') { mat.bumpMap = t; mat.bumpScale = 1.5; }
+        mat.needsUpdate = true;
+      });
+      const m = new THREE.Mesh(geo, mat); m.position.set(p.x, p.y, p.z); m.receiveShadow = true; scene.add(m);
+      if (p.ring) {
+        // the ring: a photographed band of Saturn's rings, laid from the inner edge to the outer
+        const rg = new THREE.RingGeometry(p.r * 1.3, p.r * 1.95, 96, 1), pos = rg.attributes.position, uv = rg.attributes.uv;
+        for (let i = 0; i < pos.count; i++) uv.setXY(i, (Math.hypot(pos.getX(i), pos.getY(i)) - p.r * 1.3) / (p.r * 0.65), 0.5);
+        const ring = new THREE.Mesh(rg.rotateX(-Math.PI / 2).rotateZ(0.22), new THREE.MeshBasicMaterial({ map: map('ring.png'), transparent: true, side: THREE.DoubleSide, depthWrite: false, color: 0xd8d0c0 }));
+        ring.position.set(p.x, p.y, p.z); scene.add(ring);
+      }
       SP.platforms.push({ x: p.x, y: p.y, z: p.z, r: p.r, h: p.h });
     }
-    const m = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: 0x2a2a44, emissiveIntensity: 0.7 }));
-    m.receiveShadow = true; scene.add(m);
   }
   const home = byId.home, goal = byId.alien;
   SP.start = { x: home.x, z: home.z, y: home.top, yaw: Math.atan2(GATES[0][0] - home.x, GATES[0][2] - home.z) };
@@ -112,6 +126,14 @@ export function init(SU) {
     const e = new THREE.Euler();
     rocks.forEach((r, i) => { m4.compose(new V3(r.x, r.y, r.z), q.setFromEuler(e.set(rnd() * 6, rnd() * 6, rnd() * 6)), sc.set(r.r, r.r * (0.7 + rnd() * 0.3), r.r * (0.8 + rnd() * 0.3))); im.setMatrixAt(i, m4); });
     im.frustumCulled = false; deco.add(im);
+    // a scanned moon rock (Poly Haven, CC0; assets/space) takes the faceted one's place once it has arrived, made to fill the same ball
+    SU.scan?.load('assets/space/rock_hi.glb').then((parts) => {
+      const g = parts.body; g.computeBoundingSphere(); const c = g.boundingSphere.center, k = 1 / g.boundingSphere.radius;
+      g.translate(-c.x, -c.y, -c.z).scale(k, k, k);
+      im.geometry.dispose(); im.geometry = g;
+      im.material = new THREE.MeshStandardMaterial({ ...SU.scan.pbr('assets/space/rock', 1), emissive: 0x2a2630, emissiveIntensity: 0.6 });
+      for (const t of ['map', 'normalMap', 'roughnessMap']) im.material[t].flipY = false;
+    }).catch((e) => console.warn('scanned space rock not loaded, keeping the simple one', e));
   }
 
   // flying saucers: three patrol across the way, the others just wander

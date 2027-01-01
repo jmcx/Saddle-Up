@@ -229,7 +229,7 @@ async function build(SU, onProgress) {
 // a horse standing square, at the origin, facing +z, with the game's thoroughbred proportions and the given colours
 function makeHorse(SU, colours) {
   const B = { ...SU.BREEDS[0], blaze: null, socks: [false, false, false, false], pattern: null, mane: 'thick', maneL: 1.25, forelock: 1.3, ...colours };
-  const R = SU.buildHorse(B, { tack: false });
+  const R = SU.buildHorse(B, { tack: false, sculpt: false });
   // the ears share the vertex-coloured coat material but have no vertex colours (they render black): give them a plain coat colour
   const earMat = new SU.THREE.MeshPhysicalMaterial({ color: new SU.THREE.Color(B.coat).multiplyScalar(0.85), roughness: 0.55, sheen: 0.6, sheenColor: new SU.THREE.Color(B.sheen) });
   R.mats.push(earMat);
