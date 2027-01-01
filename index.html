@@ -430,6 +430,21 @@ BANK.ax = new V3(Math.cos(BANK.ang), 0, -Math.sin(BANK.ang)); BANK.az = new V3(M
 // at SEA.level; you can wade SEA.wade deep, anything deeper needs wings.
 const SEA = { level: -5.2, bed: -13, wade: 0.5 };
 const SHORE_IN = 25, SHORE_OUT = 45;
+// the castle's rock, out in the bay: a cliff all round with a broad lawn on top, as solid as the rest of the ground (js/features/castle.js
+// builds the castle on it). y: how high the lawn is · in, out: the two faces of the six-sided curtain wall, in metres from the middle ·
+// walk: how high above the lawn the walk along the top of that wall is
+const CASTLE = { x: 196, z: 306, y: 34, r: 86, in: 39, out: 43.5, walk: 9 };
+// how far the lawn goes before the cliff, along a bearing
+const rockEdge = (a) => CASTLE.r * (1 + 0.05 * Math.sin(3 * a + 1) + 0.03 * Math.sin(5 * a + 2.2) + 0.015 * Math.sin(11 * a));
+// metres from the middle, measured square to the nearest of the six walls (local x, z)
+const castleHex = (x, z) => Math.max(Math.abs(z), Math.abs(x) * 0.8660254 + Math.abs(z) * 0.5);
+// the rock's own ground at (x, z), or -Infinity anywhere else: level inside the walls, a little uneven outside them
+function rockH(x, z) {
+  const lx = x - CASTLE.x, lz = z - CASTLE.z, d2 = lx * lx + lz * lz;
+  if (d2 > 9100) return -Infinity;
+  const d = Math.sqrt(d2), e = rockEdge(Math.atan2(lz, lx)); if (d > e) return -Infinity;
+  const k = sstep(46, 53, castleHex(lx, lz)); return k > 0 ? CASTLE.y + k * sstep(0.5, 7, e - d) * 0.9 * (0.5 + 0.5 * Math.sin(lx * 0.13 + 1) * Math.sin(lz * 0.15 + 2)) : CASTLE.y;
+}
 const HOME = { x: -45, z: -30, r: 265, a3: 0.09, p3: 4.5, a5: 0.05, p5: 3 };
 // the island east of the strait (js/features/island.js builds everything on it). hill, farm, lagoon: metres from its centre
 const ISLE = { x: 505, z: 20, r: 205, a3: 0.08, p3: 0.4, a5: 0.05, p5: 2.2, k: 0,
@@ -488,7 +503,9 @@ function isleMapAt(A, x, z, off) {
 }
 const trackD = (x, z) => isleMapAt(ISLE_MAP.track, x, z, 99);   // metres from the middle of the racetrack (99: nowhere near)
 // what the ground mesh shows: a country's own ground inland, running down to the sea bed at its shore
-function baseH(x, z) {
+function baseH(x, z) { const r = rockH(x, z); return r > -Infinity ? r : landH(x, z); }
+// (the same without the castle's rock, which has a shape of its own)
+function landH(x, z) {
   const hx = x - HOME.x, hz = z - HOME.z;
   if (hx * hx + hz * hz < HOME.inner2) return homeH(x, z);
   const dH = coastD(HOME, x, z);
@@ -554,8 +571,17 @@ const TERRAIN_GLSL = (() => {
     uniform sampler2D uIsle;   // the island: r its height, g how much grass grows there
     vec2 isleMap(vec2 p){ return texture2D(uIsle, ((p - vec2(${n(ISLE_MAP.x0)}, ${n(ISLE_MAP.z0)})) / ${n(ISLE_MAP.d)} + 0.5) / vec2(${n(ISLE_MAP.nx)}, ${n(ISLE_MAP.nz)})).rg; }
     bool inland(vec2 p){ vec2 d = p - vec2(${n(HOME.x)}, ${n(HOME.z)}); return dot(d, d) < ${n(HOME.inner2)}; }   // well inside the home country: skip the shore maths
+    // the castle's rock: x is its height, y how much grass grows there (none inside the walls but in the garden, nor on the way to the gate)
+    vec2 rockG(vec2 p){
+      vec2 q = p - vec2(${n(CASTLE.x)}, ${n(CASTLE.z)}); float d = length(q); if (d > 95.0) return vec2(-99.0, 0.0);
+      float a = atan(q.y, q.x), e = ${n(CASTLE.r)} * (1.0 + 0.05 * sin(3.0 * a + 1.0) + 0.03 * sin(5.0 * a + 2.2) + 0.015 * sin(11.0 * a)); if (d > e) return vec2(-99.0, 0.0);
+      float hx = max(abs(q.y), abs(q.x) * 0.8660254 + abs(q.y) * 0.5), k = smoothstep(46.0, 53.0, hx);
+      float path = smoothstep(2.6, 4.2, q.y < -40.0 ? abs(q.x + 1.5 * sin(q.y * 0.16) * smoothstep(48.0, 58.0, -q.y)) - 2.0 * smoothstep(50.0, 46.0, -q.y) : 9.0);
+      return vec2(${n(CASTLE.y)} + k * smoothstep(0.5, 7.0, e - d) * 0.9 * (0.5 + 0.5 * sin(q.x * 0.13 + 1.0) * sin(q.y * 0.15 + 2.0)), smoothstep(44.5, 46.0, hx) * smoothstep(0.2, 1.5, e - d) * path);
+    }
     float terrainH(vec2 p){
       if (inland(p)) return homeH(p);
+      vec2 rk = rockG(p); if (rk.x > -90.0) return rk.x;
       float dH = homeD(p);
       if (dH >= ${n(SHORE_IN)}) return homeH(p);
       float sH = smoothstep(${n(-SHORE_OUT)}, ${n(SHORE_IN)}, dH); if (sH > 0.0) return mix(${n(SEA.bed)}, homeH(p), sH);
@@ -564,6 +590,7 @@ const TERRAIN_GLSL = (() => {
     // x: how much grass grows here (none on the beaches, in the sea, on the island's farm yard, rocky hill and lagoon) · y: 1 on the island
     vec2 landFade(vec2 p){
       if (inland(p)) return vec2(1.0, 0.0);
+      vec2 rk = rockG(p); if (rk.x > -90.0) return vec2(rk.y, 0.0);
       float dI = isleD(p);
       return vec2(max(smoothstep(3.0, 10.0, homeD(p)), dI > -20.0 ? isleMap(p).g : 0.0), step(-20.0, dI));
     }
@@ -720,7 +747,7 @@ const ground = (() => {
   const pa = g.attributes.position, uv = g.attributes.uv, tint = new Float32Array(pa.count * 4), mix4 = new Float32Array(pa.count * 4);
   tint.m = new Float32Array(pa.count * 4);                       // the scanned ground's multiplier
   for (let iy = 0, i = 0; iy <= n; iy++) for (let ix = 0; ix <= nx; ix++, i++) {
-    const x = cx[ix], z = c[iy], h = baseH(x, z);
+    const x = cx[ix], z = c[iy], h = landH(x, z);
     pa.setXYZ(i, x, h, z); uv.setXY(i, (x + H) / GROUND_SIZE, 1 - (z + H) / GROUND_SIZE);
     groundTint(x, z, h, tint, mix4, i * 4);
   }
@@ -4000,7 +4027,7 @@ function leadSpot(R, size, out) {
   const B = R.B, S = B.S;
   out.set(0.32 * B.bodyW + 0.42 * size / S, 0, 0.95);
   _w1.copy(out); R.root.localToWorld(_w1);
-  out.y = (groundH(_w1.x, _w1.z) - R.root.position.y) / S;
+  out.y = (floorH(_w1.x, _w1.z, R.root.position.y) - R.root.position.y) / S;
   return out;
 }
 const _spot = new V3(), _seat = new V3();
@@ -4461,9 +4488,19 @@ const GRAV = 9.8, PREP_T = 0.2, LAND_T = 0.32;
 // SPACE.platforms are things up there you can land and walk on: squashed balls { x, y, z, r, h } (h: how high the dome is at its middle).
 const SPACE = { sky: 45, fade: 85, floor: 150, top: 400, platforms: [], start: null };
 const FLY_MAX = SPACE.top;                        // how high above the ground a winged animal can climb (m)
-// the ground under (x, z) for something at height y: a platform it is on or above, else the terrain
+// floors above the ground: { x, z, r, at(x, z) } gives the height of one inside its circle (-Infinity off it). You are on it when you come
+// from above or step up no more than a stair; from below you walk underneath.
+const decks = [];
+// solid things with a height: boxes turned any way, { x, z, ux, uz (unit vector along it), hl, hd (half its length and depth), y0, y1 (world
+// heights), low (the camera looks over it) }, and round towers among the colliders ({ type: 'tower', y, h, cone: how high its roof is })
+const blocks = [];
+// the ground under (x, z) for something at height y: a floor or a platform it is on or above, else the terrain
 function floorH(x, z, y) {
   let g = groundH(x, z);
+  for (const d of decks) {
+    if ((x - d.x) * (x - d.x) + (z - d.z) * (z - d.z) > d.r * d.r) continue;
+    const top = d.at(x, z); if (top <= y + 0.9 && top > g) g = top;
+  }
   if (y > g + 30) for (const p of SPACE.platforms) {
     const d2 = (x - p.x) * (x - p.x) + (z - p.z) * (z - p.z), rr = p.r * p.r * 0.66;
     if (d2 > rr) continue;
@@ -4472,7 +4509,8 @@ function floorH(x, z, y) {
   }
   return g;
 }
-const altitude = (s) => s.rootY - groundH(s.x, s.z);
+// (the castle's rock doesn't count: crossing its cliff would make a flying animal's height jump)
+const altitude = (s) => s.rootY - (rockH(s.x, s.z) > -Infinity ? SEA.level - SEA.wade : groundH(s.x, s.z));
 const jumpHeight = (B, v) => lerp(0.7, 1.15, clamp(v / B.speed / 9.5, 0, 1)) * B.S * (0.7 + 0.3 * B.k);
 function startJump() {
   if (st.jump || st.fly || st.rear || !H || onFoot() || st.stun > 0 || st.speed < -0.05) return;
@@ -4540,9 +4578,32 @@ function crash(hit, v, air) {
 }
 
 // pushes the horse out of anything it overlaps and reports the first blocking contact
+const _ob = { dx: 0, dz: 0, nx: 0, nz: 0 };
+// how to get a circle (px, pz, r) out of a block, into _ob; false when it isn't in it
+function outOfBlock(b, px, pz, r) {
+  const x = px - b.x, z = pz - b.z, u = x * b.ux + z * b.uz, w = -x * b.uz + z * b.ux, cu = clamp(u, -b.hl, b.hl), cw = clamp(w, -b.hd, b.hd);
+  let du = u - cu, dw = w - cw, d = Math.hypot(du, dw), push;
+  if (d >= r) return false;
+  if (d < 1e-4) {                                             // its middle is inside: out the shortest way
+    const a = b.hl - Math.abs(u), c = b.hd - Math.abs(w);
+    if (a < c) { du = Math.sign(u) || 1; dw = 0; push = a + r; } else { du = 0; dw = Math.sign(w) || 1; push = c + r; }
+  } else { du /= d; dw /= d; push = r - d; }
+  _ob.nx = du * b.ux - dw * b.uz; _ob.nz = du * b.uz + dw * b.ux; _ob.dx = _ob.nx * push; _ob.dz = _ob.nz * push; return true;
+}
+// how wide a round tower is for someone whose feet are at height y: nothing if it starts over their head (the keep's towers stand on its
+// roof), and its own roof narrows to a point, so wings slide down off it
+function towerR(c, y) { if (y < c.y - 2.5) return 0; const k = y - c.y - c.h; return k <= 0 ? c.r : k < c.cone ? c.r * (1 - k / c.cone) : 0; }
+// stop at the edge of the castle's rock
+function keepOnRock(p, m) {
+  const x = p.x - CASTLE.x, z = p.z - CASTLE.z, d = Math.hypot(x, z), e = rockEdge(Math.atan2(z, x)) - m;
+  if (d > e && d < e + m + 6) { p.x -= x / d * (d - e); p.z -= z / d * (d - e); }
+}
 function checkCollisions(dt) {
   const B = H.B, S = B.S, J = st.jump;
-  if (altitude(st) > 30) return;                              // far above everything
+  if (st.rootY - groundH(st.x, st.z) > 48) return;            // far above everything
+  const nearRock = (st.x - CASTLE.x) ** 2 + (st.z - CASTLE.z) ** 2 < 10000;
+  // the top of the castle's rock ends in a cliff: only wings go over it
+  if (nearRock && !B.wings && st.rootY > CASTLE.y - 2) keepOnRock(st, 1.6 * S);
   // the sea: you can wade in the shallows, but only wings cross deep water (you may always turn back towards the shore)
   if (!st.fly && deepSea(st.x, st.z) && baseH(st.x, st.z) < baseH(st.prevX, st.prevZ)) {
     st.x = st.prevX; st.z = st.prevZ; st.speed = 0;
@@ -4558,11 +4619,11 @@ function checkCollisions(dt) {
   const offs = [0.95 * S, 0, -0.85 * S];                      // chest, barrel, hindquarters
   let hit = null;
   for (const c of colliders) {
-    if (c.owner === H || up > (c.type === 'tree' ? 11 : 3.5)) continue;
     if (Math.abs(st.x - c.x) > c.r + 2.5 || Math.abs(st.z - c.z) > c.r + 2.5) continue;
-    if (clearOver(c.y ?? st.rootY) >= c.h) continue;
+    const tower = c.type === 'tower', cr = tower ? towerR(c, alt) : c.r; if (cr <= 0) continue;
+    if (c.owner === H || (!tower && (up > (c.type === 'tree' ? 11 : 3.5) || clearOver(c.y ?? st.rootY) >= c.h))) continue;
     for (const o of offs) {
-      const dx = st.x + fx * o - c.x, dz = st.z + fz * o - c.z, d = Math.hypot(dx, dz), min = c.r + r;
+      const dx = st.x + fx * o - c.x, dz = st.z + fz * o - c.z, d = Math.hypot(dx, dz), min = cr + r;
       if (d >= min) continue;
       const nx = d > 1e-4 ? dx / d : -fx, nz = d > 1e-4 ? dz / d : -fz;
       st.x += nx * (min - d); st.z += nz * (min - d);
@@ -4624,10 +4685,14 @@ function checkCollisions(dt) {
       if (!hit) hit = { wall: true, nx: dx, nz: dz };
     }
   }
+  if (nearRock) for (const b of blocks) {
+    if (b.y1 <= alt + (air ? 0.1 : 0.5) || b.y0 >= alt + 1.9 * S || Math.abs(st.x - b.x) > b.hl + b.hd + 3 || Math.abs(st.z - b.z) > b.hl + b.hd + 3) continue;
+    for (const o of offs) if (outOfBlock(b, st.x + fx * o, st.z + fz * o, r)) { st.x += _ob.dx; st.z += _ob.dz; if (!hit) hit = { wall: true, nx: _ob.nx, nz: _ob.nz }; }
+  }
   // banks and other steps up are too high to walk up: they have to be jumped
   {
     const o = st.speed >= 0 ? 0.95 * S : -0.85 * S;
-    const need = groundH(st.x + fx * o, st.z + fz * o) - alt;
+    const need = floorH(st.x + fx * o, st.z + fz * o, alt) - alt;
     if (air ? need > tuck : need > 0.3 * S + 0.25) {
       const onSeesaw = seesawTop(st.x + fx * o, st.z + fz * o) > -Infinity;
       st.x = st.prevX; st.z = st.prevZ;
@@ -4651,6 +4716,7 @@ const COURSES = [
   { key: 'space', name: 'Space course' },   // far above the clouds: gates, planets and flying saucers (js/features/space.js)
   { key: 'joust', name: 'Jousting lists' }, // rings, a quintain and a knight to tilt against (js/features/joust.js)
   { key: 'island', name: 'Sun Island' },    // the other country, across the strait (js/features/island.js)
+  { key: 'castle', name: 'Castle' },        // the lawn before the gate of the castle in the bay (js/features/castle.js)
   { key: 'race', name: 'Volcano race' },    // the island's racetrack, round and through the volcano (js/features/race.js)
 ];
 const SKY_START = { x: STABLE.x + 60, z: STABLE.z - 7, yaw: Math.PI / 2 };   // on the grass outside the yard's gateway, facing east
@@ -4697,6 +4763,11 @@ function placeAtStart() {
     const p = RACE.curve.getPointAt(1 - 7 / RACE.length), t = RACE.curve.getTangentAt(1 - 7 / RACE.length), yaw = Math.atan2(t.x, t.z);
     st.x = p.x + Math.cos(yaw) * 3.4; st.z = p.z - Math.sin(yaw) * 3.4; st.yaw = yaw; st.prevX = st.x; st.prevZ = st.z;
     camState.yaw = yaw; camState.pos.set(st.x - Math.sin(yaw) * 7, groundH(st.x, st.z) + 2.5, st.z - Math.cos(yaw) * 7);
+    return;
+  }
+  if (COURSES[courseIdx].key === 'castle') {
+    st.x = CASTLE.x; st.z = CASTLE.z - 64; st.yaw = 0; st.prevX = st.x; st.prevZ = st.z;
+    camState.yaw = 0; camState.pos.set(st.x, CASTLE.y + 3, st.z - 7);
     return;
   }
   if (COURSES[courseIdx].key === 'island') {
@@ -5069,6 +5140,15 @@ function footfall(R, s, L, i, ctl, refV, wg) {
 
 
 // ---------------------------------------------------------------- camera
+// is there stone anywhere between a and the point k of the way to b?
+function inStone(a, b, k) {
+  for (let i = 2; i <= 12; i++) {
+    const t = i / 12 * k, x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t, z = a.z + (b.z - a.z) * t;
+    for (const q of blocks) if (!q.low && y > q.y0 - 0.2 && y < q.y1 + 0.2 && Math.abs(x - q.x) < q.hl + q.hd && Math.abs(z - q.z) < q.hl + q.hd && outOfBlock(q, x, z, 0.3)) return true;
+    for (const c of colliders) if (c.type === 'tower' && c.r > 0.65 && y > c.y && y < c.y + c.h && (x - c.x) ** 2 + (z - c.z) ** 2 < (c.r + 0.3) ** 2) return true;
+  }
+  return false;
+}
 const camState = { yaw: 0, pos: new V3(0, 2.5, -7), look: new V3() };
 const _ct = new V3(), _cw = new V3(), _cf = new V3(), _sr = new V3(), _su = new V3();       // reused every frame
 function updateCamera(dt, time) {
@@ -5086,10 +5166,16 @@ function updateCamera(dt, time) {
   if (SU.camShape) SU.camShape(F, tgt, want);              // a feature may move the camera and what it looks at (the joust's shoulder view)
   want.y = Math.max(want.y, groundH(want.x, want.z) + 0.5);
   // inside a building, keep the camera within its walls
-  const reg = interiors.find(b => F.x > b.minX && F.x < b.maxX && F.z > b.minZ && F.z < b.maxZ);
+  const reg = interiors.find(b => F.x > b.minX && F.x < b.maxX && F.z > b.minZ && F.z < b.maxZ && (b.top === undefined || (F.rootY < b.top && F.rootY > b.top - 30)));
   if (reg) {
-    want.x = clamp(want.x, reg.minX + 0.3, reg.maxX - 0.3); want.z = clamp(want.z, reg.minZ + 0.3, reg.maxZ - 0.3);
+    if (reg.top !== undefined) want.y = Math.min(want.y, reg.top - 0.5);
+    if (!reg.free) want.x = clamp(want.x, reg.minX + 0.3, reg.maxX - 0.3), want.z = clamp(want.z, reg.minZ + 0.3, reg.maxZ - 0.3);
     if (reg.overWalls) want.y = Math.max(want.y, F.base + reg.overWalls);
+  }
+  // the castle's walls and towers: come in closer rather than look through them
+  if ((F.x - CASTLE.x) ** 2 + (F.z - CASTLE.z) ** 2 < 10000 && !SU.camShape?.busy) {
+    let k = 1; while (k > 0.36 && inStone(tgt, want, k)) k -= 0.08;
+    if (k < 1) want.lerpVectors(tgt, want, k);
   }
   camState.pos.lerp(want, 1 - Math.exp(-10 * dt));
   camState.look.lerp(tgt, 1 - Math.exp(-12 * dt));
@@ -5551,13 +5637,16 @@ function setPerson(i) {
   document.querySelectorAll('#personSel button').forEach((b, k) => b.classList.toggle('on', k === personIdx));
   onModeChanged();
 }
-function placeFree(P) { P.group.position.set(P.x, groundH(P.x, P.z), P.z); P.group.rotation.set(0, P.yaw, 0); P.group.scale.setScalar(P.size); }
+// P.y: the floor you stand on, on foot (you go down a step or a drop quickly, but not in one picture)
+function placeFree(P) {
+  const f = floorH(P.x, P.z, P.y ?? -1e3); P.y = P.y > f && P.y < f + 12 ? Math.max(f, P.y - 0.14) : f;
+  P.group.position.set(P.x, P.y, P.z); P.group.rotation.set(0, P.yaw, 0); P.group.scale.setScalar(P.size); }
 // the horse whose head you're standing by (to take its lead)
 function nearbyHorse(P) {
   let best = null, bd = 1e9;
   for (const h of horses) {
     const S = h.B.S, hx = h.s.x + Math.sin(h.s.yaw) * 0.6 * S, hz = h.s.z + Math.cos(h.s.yaw) * 0.6 * S;
-    const d = Math.hypot(P.x - hx, P.z - hz);
+    const d = Math.hypot(P.x - hx, P.z - hz) + (Math.abs((P.y ?? h.s.rootY) - h.s.rootY) > 2.5 ? 99 : 0);
     if (d < 1.2 * S + 0.9 && d < bd) { bd = d; best = h; }
   }
   return best;
@@ -5573,7 +5662,7 @@ function actionE() {
   }
   if (P.mode !== 'ride' && P.mode !== 'lead') return;
   if (st.fly) { toast('Land first: let go of Space to glide down', 'info'); return; }
-  if (altitude(st) > 30) { toast('You can only get off on the ground', 'info'); return; }
+  if (SPACE.k > 0) { toast('You can only get off on the ground', 'info'); return; }
   if (st.jump) { pendingAction = actionE; return; }    // mid-jump: do it as soon as you land
   if (P.mode === 'lead') for (const g of SU.guards.mount) { const msg = g(horseOf(H)); if (msg) { toast(msg, 'warn'); return; } }
   brakeHorse();
@@ -5594,7 +5683,7 @@ function letGo() {
   brakeHorse();
   P.group.getWorldPosition(_w1);
   scene.attach(P.group);
-  P.x = _w1.x; P.z = _w1.z; P.yaw = st.yaw; P.speed = 0; P.horse = null; P.mode = 'free';
+  P.x = _w1.x; P.y = st.rootY; P.z = _w1.z; P.yaw = st.yaw; P.speed = 0; P.horse = null; P.mode = 'free';
   setGait(0); placeFree(P); onModeChanged();
   toast(`You let go of ${horseOf(H).name}`, 'info');
 }
@@ -5640,9 +5729,13 @@ function collidePerson(P) {
     P.x += gx / g * 0.25; P.z += gz / g * 0.25;
   }
   for (const c of colliders) {
-    if (c.h !== Infinity && c.type !== 'rock') continue;
-    const dx = P.x - c.x, dz = P.z - c.z, d = Math.hypot(dx, dz), min = c.r + r;
+    if (c.h !== Infinity && c.type !== 'rock' && c.type !== 'tower') continue;
+    const dx = P.x - c.x, dz = P.z - c.z, d = Math.hypot(dx, dz), min = (c.type === 'tower' ? towerR(c, P.y ?? 0) : c.r) + r;
     if (d < min && d > 1e-4) { P.x += dx / d * (min - d); P.z += dz / d * (min - d); }
+  }
+  if ((P.x - CASTLE.x) ** 2 + (P.z - CASTLE.z) ** 2 < 10000) {
+    const y = P.y ?? 0; if (y > CASTLE.y - 2) keepOnRock(P, 0.8);
+    for (const b of blocks) if (b.y1 > y + 0.5 && b.y0 < y + 1.8 && Math.abs(P.x - b.x) < b.hl + b.hd + 1 && Math.abs(P.z - b.z) < b.hl + b.hd + 1 && outOfBlock(b, P.x, P.z, r)) { P.x += _ob.dx; P.z += _ob.dz; }
   }
   for (const w of walls) {
     const qx = clamp(P.x, w.minX, w.maxX), qz = clamp(P.z, w.minZ, w.maxZ), dx = P.x - qx, dz = P.z - qz, d = Math.hypot(dx, dz);
@@ -5659,7 +5752,7 @@ function switchToHorse(i) {
   const h = horses[i], P = player;
   if (P.horse === h.R) return;
   const prev = P.horse ? horseOf(P.horse) : null;
-  let x, z, yaw;
+  let x, z, yaw; const py = prev?.s.rootY;      // (sendHome moves the one you leave)
   if (prev) { x = prev.s.x; z = prev.s.z; yaw = prev.s.yaw; sendHome(prev); }
   else {
     // stand the new horse so you're at its left shoulder
@@ -5667,7 +5760,7 @@ function switchToHorse(i) {
     x = P.x - (Math.cos(yaw) * lx + Math.sin(yaw) * lz); z = P.z - (-Math.sin(yaw) * lx + Math.cos(yaw) * lz);
   }
   Object.assign(h.s, { x, z, yaw, prevX: x, prevZ: z, speed: 0, jump: null, fly: null, rear: null, stun: 0, rvx: 0, rvz: 0, eatHay: null, graze: 0, idle: 0 });
-  h.s.rootY = groundH(x, z);
+  h.s.rootY = floorH(x, z, prev ? (prev.s.fly || SPACE.k > 0 ? -1e3 : py) : P.y ?? -1e3);
   H = h.R; st = h.s; breedIdx = i;
   h.R.root.position.set(x, h.s.rootY, z); h.R.root.rotation.y = yaw; h.R.root.updateMatrixWorld(true);
   if (P.mode === 'ride' || P.mode === 'toRide') seatPerson(P, H); else standAtLead(P, H);
@@ -5716,7 +5809,7 @@ const _focus = { x: 0, z: 0, yaw: 0, speed: 0, base: 0, rootY: 0, h: 0, scale: 1
 function camFocus() {
   const P = player, f = _focus;
   if (P && (P.mode === 'free' || P.mode === 'toTake')) {
-    f.x = P.x; f.z = P.z; f.yaw = P.yaw; f.speed = P.speed; f.base = f.rootY = groundH(P.x, P.z); f.h = 1.25 * P.size; f.scale = 0.62;
+    f.x = P.x; f.z = P.z; f.yaw = P.yaw; f.speed = P.speed; f.base = f.rootY = P.y ?? groundH(P.x, P.z); f.h = 1.25 * P.size; f.scale = 0.62;
     return f;
   }
   f.x = st.x; f.z = st.z; f.yaw = st.yaw; f.speed = st.speed; f.base = st.fly ? st.rootY : lerp(floorH(st.x, st.z, st.rootY), st.rootY, 0.6); f.rootY = st.rootY;
@@ -5870,10 +5963,10 @@ Object.assign(SU, {
   scan, scatterLOD,
   gfx: Object.assign(gfx, { grass, sun, GRASS_N, herd }),     // for js/features/perf.js (quality governor, rig batching)
   util: { clamp, lerp, damp, smooth, TAU },
-  world: { groundH, colliders, walls, fences, haySpots, roofs, interiors, stallBoxes, places: PLACES, STABLE, TRAIL, COURSE, PONY_ARENA, MEADOW, SKY_START, SPACE, floorH, JOUST, SEA, HOME, ISLE, RACE, trackD, volcanoH, seaMat: sea.material, coastD, baseH, inWater, deepSea },
+  world: { groundH, colliders, walls, fences, haySpots, roofs, interiors, stallBoxes, places: PLACES, STABLE, TRAIL, COURSE, PONY_ARENA, MEADOW, SKY_START, SPACE, CASTLE, rockEdge, rockH, castleHex, floorH, decks, blocks, JOUST, SEA, HOME, ISLE, RACE, trackD, volcanoH, seaMat: sea.material, coastD, baseH, groundPBR, groundMat, inWater, deepSea },
   horses, BREEDS, PERSONS, courses: COURSES, buildHorse, sculptBindPose, SCULPT_BONES, SCULPT, buildPerson, newRigState, updateRig, horseOf, poseStanding, score,
   // where you are standing (on foot) or sitting (riding), in world coordinates
-  personPos(out = {}) { const P = player; if (P.mode === 'free' || P.mode === 'toTake') { out.x = P.x; out.z = P.z; } else { P.group.getWorldPosition(_pp); out.x = _pp.x; out.z = _pp.z; } return out; },
+  personPos(out = {}) { const P = player; if (P.mode === 'free' || P.mode === 'toTake') { out.x = P.x; out.y = P.y; out.z = P.z; } else { P.group.getWorldPosition(_pp); out.x = _pp.x; out.y = st.rootY; out.z = _pp.z; } return out; },
   camFocus: () => ({ ...camFocus() }),
   actions: { actionE, letGo, takeLead, switchToHorse, setGait, setCourse, resetCourse, brakeHorse, sendHome, setPerson, placeFree, nearbyHorse, collidePerson, seatPerson, standAtLead, onModeChanged },
   audio: { initAudio, audioOk, env, noiseHit, hoofSound, neigh, bray, snort, munch, get ctx() { return actx; }, get out() { return master; }, get muted() { return muted; } },
@@ -5886,7 +5979,7 @@ Object.defineProperties(SU, {
   course: { get: () => COURSES[courseIdx].key },
 });
 // each feature is a module exporting init(SU); a feature that fails to load never takes the game down with it
-const FEATURES = ['ui', 'galop', 'care', 'safety', 'figures', 'pasture', 'perf', 'multi', 'chrono', 'sky', 'space', 'joust', 'island', 'mountains', 'scenery', 'race', 'credits'];
+const FEATURES = ['ui', 'galop', 'care', 'safety', 'figures', 'pasture', 'perf', 'multi', 'chrono', 'sky', 'space', 'joust', 'island', 'mountains', 'scenery', 'castle', 'race', 'credits'];
 SU.ready = (async () => {
   for (const name of FEATURES) {
     try { const m = await import(`./js/features/${name}.js`); if (m.init) await m.init(SU); SU.features[name] ??= true; }

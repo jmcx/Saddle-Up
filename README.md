@@ -170,8 +170,18 @@ Win, and the volcano erupts.
 ## The bay
 
 The two countries lie in a bay ringed by real mountains (the Matterhorn, Mont Blanc, the Tre Cime, the Eiger, the Torres del Paine and
-the Écrins), shaped from elevation data at about an eighth of their size. Between them: a castle on a rock, where a winged animal can land
-in the courtyard, sea stacks and a rock arch, a tall ship under sail and hot-air balloons.
+the Écrins), shaped from elevation data at about an eighth of their size. Between them: a castle on a rock, sea stacks and a rock arch, a tall ship under sail and hot-air balloons.
+
+## The castle
+
+A castle stands on a great rock in the bay. Fly there on an animal with wings, or press C until it says "Castle" to start before its gate
+with any horse. The lawn round it is solid ground right up to the cliff, and so are its walls.
+
+- **Five golden keys** are hidden in and around the castle. Find them all and the treasure room opens. The knight at the gate has hints (F).
+- **The great hall** has thrones, a feast, and a passage that isn't easy to see.
+- **The walls:** a ramp behind the keep leads up to the walk along the top. Ride all the way round, and ring the bell over the gate.
+- **The lap:** start at the sign by the path and ride under the eleven flower arches outside the walls. Your best time is kept.
+- There are also the royal stables, with hay, and a hedge maze.
 
 ## Trail course
 
