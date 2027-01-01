@@ -1,6 +1,6 @@
 // Sun Island: the other country, east of the strait. The core (index.html) owns the sea, the island's ground and colours, its light
 // and the three animals that live there (ISLE_HOMES); this module builds what stands on it:
-//   the ranch (white walls, red tiles, an open shelter for the three, a house, a corral, a wind pump), a lighthouse on the west cape,
+//   the ranch (white walls, red tiles, an open shelter for the three, a corral, a wind pump), a lighthouse on the west cape,
 //   palms, acacias, cacti and red rocks, flamingos in the lagoon, turtles on the beach, dolphins in the strait and wild zebras.
 // Everything static is one merged mesh with vertex colours; plants and animals are one InstancedMesh per kind.
 import { makeAnimal } from './pasture/rig.js';
@@ -78,16 +78,7 @@ export function init(SU) {
     add(box(26.8, 0.24, 0.3), C.woodD, 0, 3.05, 13.4);
     add(box(27.6, 0.16, 8.6), C.tile, 0, 3.72, 16.6, 0, -0.17);                         // the roof slopes down to the front
     for (const x of [-8, 0, 8]) { add(box(1.4, 0.5, 0.5), C.wood, x + 2.6, 0.55, 19.6); add(box(1.25, 0.06, 0.38), C.water, x + 2.6, 0.79, 19.6); add(box(1.1, 0.6, 0.8), C.hay, x - 2.6, 0.3, 19.4); }
-    // the house
-    const HX = -23, HZ = -10;
-    add(box(9, 3.5, 7), C.wall, HX, 1.75, HZ); solid(HX - 4.5, HX + 4.5, HZ - 3.5, HZ + 3.5);
-    add(new THREE.ConeGeometry(7.4, 2.3, 4), C.tile, HX, 4.65, HZ, Math.PI / 4); P[P.length - 1].scale(1, 1, 0.82).translate(0, 0, HZ * 0.18);
-    add(box(0.7, 1.3, 0.7), C.wall, HX + 2.2, 5.0, HZ - 1); add(box(0.9, 0.14, 0.9), C.tile, HX + 2.2, 5.7, HZ - 1);
-    add(box(0.12, 2.1, 1.1), C.blue, HX + 4.52, 1.05, HZ + 0.2);
-    for (const z of [-2.2, 2.4]) { add(box(0.1, 1.0, 0.9), C.glass, HX + 4.5, 1.9, HZ + z); for (const s of [-1, 1]) add(box(0.12, 1.1, 0.42), C.blue, HX + 4.54, 1.9, HZ + z + s * 0.68); }
-    for (const x of [-2.4, 2.4]) { add(box(0.9, 1.0, 0.1), C.glass, HX + x, 1.9, HZ + 3.5); for (const s of [-1, 1]) add(box(0.42, 1.1, 0.12), C.blue, HX + x + s * 0.68, 1.9, HZ + 3.54); }
-    add(box(2.4, 0.45, 0.6), C.wood, HX + 5.1, 0.42, HZ - 2.3); add(box(2.4, 0.5, 0.1), C.wood, HX + 4.85, 0.9, HZ - 2.3);   // bench
-    for (const z of [1.7, -1.2]) { add(cyl(0.34, 0.26, 0.5, 10), C.tile, HX + 5.2, 0.25, HZ + z); add(ball(0.42, 8, 6), 0x5f8a3d, HX + 5.2, 0.75, HZ + z); }
+    // (the house is js/features/house.js)
     // the gateway on the track up from the beach
     const GXl = -33, GZ = 10;
     for (const s of [-1, 1]) { add(box(1, 4.2, 1), C.wall, GXl, 2.1, GZ + s * 3.2); add(box(1.25, 0.2, 1.25), C.tile, GXl, 4.3, GZ + s * 3.2); post(GXl, GZ + s * 3.2, 0.62); }
@@ -110,8 +101,8 @@ export function init(SU) {
     for (const [x, y, z, r] of [[-11, 0.35, 11, 0.2], [-11, 0.35, 9.7, -0.1], [-10.9, 1.05, 10.4, 0.5]]) add(box(1.3, 0.7, 0.8), C.hay, x, y, z, r);
     solid(-11.8, -10.2, 9.2, 11.6);
     for (const [x, z] of [[12, 11], [12.9, 11.5]]) { add(cyl(0.38, 0.33, 0.95, 12), C.wood, x, 0.48, z); post(x, z, 0.4); }
-    add(box(2.6, 0.14, 1.4), C.wood, -6, 0.75, -20, 0.5); for (const s of [-1, 1]) add(cyl(0.55, 0.55, 0.1, 14), C.woodD, -6 + s * 0.42, 0.55, -20 + s * 0.75, 0.5, 0, Math.PI / 2);
-    post(-6, -20, 1.3);
+    add(box(2.6, 0.14, 1.4), C.wood, 3, 0.75, -24, 0.5); for (const s of [-1, 1]) add(cyl(0.55, 0.55, 0.1, 14), C.woodD, 3 + s * 0.42, 0.55, -24 + s * 0.75, 0.5, 0, Math.PI / 2);
+    post(3, -24, 1.3);
     // the wind pump's tower (its wheel turns: see below)
     const WX = -19, WZ = 21, TH = 9;
     for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) add(cyl(0.05, 0.07, TH + 0.2, 5), C.iron, WX + sx * 0.55, TH / 2, WZ + sz * 0.55, 0, sz * 0.105, -sx * 0.105);

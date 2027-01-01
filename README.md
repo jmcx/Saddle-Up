@@ -112,8 +112,16 @@ The green country you start in is now surrounded by sea, and east of it, across 
   that flies over open water, so the crossing itself takes a few seconds. Or press C until you reach **Sun Island** to start there.
 - **The sea:** any animal can wade in the shallows, but only wings cross deep water.
 - **The ranch:** white walls and red tiles, with an open shelter where the island's three animals live: **Sirocco** the Arabian,
-  **Mistral** the Camargue horse and **Zigzag** the zebra. Pick them from the animal list like the others. There is a house, a
-  round corral, a well and a wind pump that turns.
+  **Mistral** the Camargue horse and **Zigzag** the zebra. Pick them from the animal list like the others. There is a round
+  corral, a well, a wind pump that turns, and a house you can go into.
+- **The house:** ride up to the steps and press F to get off and go in (animals wait outside). Everything is done with F.
+  - **Cook:** open the recipe book on the blue worktop and choose crêpes, a pizza, a chocolate cake, a fruit salad or biscuits for
+    your horse. Fetch what you need from the larder, the fridge, the fruit basket and the vegetable garden outside, mix it, then
+    bake or fry it. Take it off the heat while the bar is green for three stars. Then sit down at the table and eat it.
+  - **Hot chocolate:** heat the milk, add the chocolate, choose what goes on top, and drink it wherever you like.
+  - **Downstairs:** light the fire, stroke Moka the cat, play the piano (keys 1 to 8), or sit down in any chair.
+  - **Upstairs:** read a story in the tent, ride the rocking horse, sleep until morning, and out on the balcony lie in the hammock
+    or look through the telescope.
 - **Wildlife:** flamingos in the lagoon, turtles on the west beach, dolphins leaping in the strait and three wild zebras
   grazing under the acacias (gallop at them and they trot away).
 - **From space** you can see both countries and the sea between them.
