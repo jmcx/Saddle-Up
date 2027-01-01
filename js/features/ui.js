@@ -1,7 +1,7 @@
 // Shared UI for the feature modules: panels, menus, the "F" interaction prompt, speech and saved progress.
 // Everything here is plain DOM on top of the canvas; nothing runs per frame except the 8 Hz interaction scan.
 const CSS = `
-.su-veil { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(15,18,12,0.45); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+.su-veil { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(15,18,12,0.59); }
 .su-panel { box-sizing: border-box; width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); display: flex; flex-direction: column;
   color: #2a1d12; background: #fbf6ea; border-radius: 18px; box-shadow: 0 18px 60px rgba(0,0,0,0.45); overflow: hidden; }
 .su-panel.wide { width: min(940px, calc(100vw - 24px)); }
@@ -22,7 +22,7 @@ const CSS = `
 .su-btn.primary:hover:not(:disabled) { background: #2f4b39; }
 #su-hint { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 6; display: none; align-items: center; gap: 9px; cursor: pointer; white-space: nowrap;
   font: inherit; font-size: 15px; font-weight: 600; color: #fff; padding: 9px 16px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.3);
-  background: rgba(20,22,18,0.62); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  background: rgba(20,22,18,0.76); }
 #su-hint.show { display: flex; }
 #su-hint kbd { background: #f1e3c8; color: #2a1d12; font-weight: 700; }
 @media (max-width: 1600px) { #su-hint { bottom: 212px; } }   /* above the stride meter and the help box */

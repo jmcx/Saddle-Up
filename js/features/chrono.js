@@ -138,7 +138,7 @@ export function init(SU) {
   const css = document.createElement('style');
   css.textContent = `
 #su-chrono { position: fixed; top: 146px; left: 50%; transform: translateX(-50%); z-index: 6; display: none; box-sizing: border-box; width: max-content; min-width: 250px; max-width: calc(100vw - 24px);
-  color: #fff; background: rgba(20,22,18,0.66); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,0.22); border-radius: 14px; padding: 10px 14px; font-size: 14.5px; line-height: 1.45; text-align: center; }
+  color: #fff; background: rgba(20,22,18,0.8); border: 1px solid rgba(255,255,255,0.22); border-radius: 14px; padding: 10px 14px; font-size: 14.5px; line-height: 1.45; text-align: center; }
 #su-chrono.show { display: block; }
 #su-chrono .clk { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; }
 #su-chrono table { border-collapse: collapse; margin: 6px auto 0; } #su-chrono td { padding: 1px 8px; text-align: left; font-variant-numeric: tabular-nums; } #su-chrono td:last-child { text-align: right; opacity: .92; }

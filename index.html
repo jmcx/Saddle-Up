@@ -10,7 +10,7 @@
   canvas:active { cursor: grabbing; }
   #hud {
     position: fixed; left: 24px; bottom: 24px; color: #fff; user-select: none;
-    background: rgba(20, 22, 18, 0.42); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    background: rgba(20, 22, 18, 0.56);
     border: 1px solid rgba(255,255,255,0.15); border-radius: 14px; padding: 14px 16px 12px;
   }
   .gaits { display: flex; gap: 6px; }
@@ -38,11 +38,11 @@
   #toast {
     position: fixed; top: 92px; left: 50%; transform: translateX(-50%) translateY(-8px); pointer-events: none;
     font-size: 22px; font-weight: 700; letter-spacing: .01em; padding: 9px 20px; border-radius: 12px; width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; text-align: center; text-wrap: balance;
-    color: #fff; background: rgba(20,22,18,0.55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    color: #fff; background: rgba(20,22,18,0.69);
     opacity: 0; transition: opacity .25s, transform .25s;
   }
   #start { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(15,18,12,0.35); cursor: pointer; z-index: 5; }
-  #start div { display: grid; gap: 8px; text-align: center; color: #fff; background: rgba(20,22,18,0.6); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); padding: 20px 28px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.18); }
+  #start div { display: grid; gap: 8px; text-align: center; color: #fff; background: rgba(20,22,18,0.74); padding: 20px 28px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.18); }
   #start b { font-size: 30px; letter-spacing: .02em; } #start em { font-style: normal; font-size: 15px; font-weight: 600; color: #f1e3c8; } #start span { font-size: 13px; opacity: .8; }
   #start.gone { display: none; }
   #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
@@ -51,13 +51,13 @@
   #spd small { font-size: 13px; font-weight: 400; opacity: .7; margin-left: 4px; }
   #help {
     position: fixed; right: 24px; bottom: 24px; color: rgba(255,255,255,0.92); font-size: 12.5px; line-height: 1.7;
-    background: rgba(20, 22, 18, 0.42); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    background: rgba(20, 22, 18, 0.56);
     border: 1px solid rgba(255,255,255,0.15); border-radius: 14px; padding: 10px 14px; user-select: none;
   }
   #breeds {
     position: fixed; left: 50%; top: 16px; transform: translateX(-50%); color: #fff; user-select: none; z-index: 4;
     display: flex; align-items: center; gap: 2px;
-    background: rgba(20, 22, 18, 0.42); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    background: rgba(20, 22, 18, 0.56);
     border: 1px solid rgba(255,255,255,0.15); border-radius: 14px; padding: 5px;
   }
   #breeds button {
@@ -68,7 +68,7 @@
   #breeds .arr { font-size: 22px; line-height: 1; width: 34px; height: 38px; justify-content: center; padding: 0 0 3px; }
   #breeds .cur { width: 168px; }
   #breeds .list { position: absolute; top: calc(100% + 6px); left: 0; right: 0; display: grid; gap: 2px; padding: 5px; border-radius: 14px;
-    background: rgba(20, 22, 18, 0.82); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.18); }
+    background: rgba(20, 22, 18, 0.9); border: 1px solid rgba(255,255,255,0.18); }
   #breeds .list[hidden] { display: none; }
   #breeds .list button.on { background: #f1e3c8; color: #2a1d12; }
   #breeds .list kbd { margin-left: auto; }
@@ -78,7 +78,7 @@
   #env { position: fixed; top: 16px; right: 16px; display: flex; gap: 6px; }
   #env button {
     font: inherit; font-size: 12.5px; font-weight: 600; color: #fff; cursor: pointer; padding: 8px 12px; border-radius: 10px;
-    border: 1px solid rgba(255,255,255,0.15); background: rgba(20,22,18,0.42); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.15); background: rgba(20,22,18,0.56);
   }
   #env button:hover { background: rgba(20,22,18,0.62); }
   #env button.on { background: #f1e3c8; color: #2a1d12; }
@@ -101,7 +101,7 @@
   #touch .pad.l { left: max(16px, env(safe-area-inset-left)); } #touch .pad.r { right: max(16px, env(safe-area-inset-right)); }
   #touch button {
     width: 64px; height: 64px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.3); background: rgba(20,22,18,0.45); color: #fff;
-    font: inherit; font-size: 22px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); touch-action: none; user-select: none; -webkit-user-select: none;
+    font: inherit; font-size: 22px; touch-action: none; user-select: none; -webkit-user-select: none;
   }
   #touch button.down { background: rgba(241,227,200,0.9); color: #2a1d12; }
   #touch .jump { width: 84px; height: 84px; font-size: 15px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
@@ -163,7 +163,6 @@ if (/[?&]seed=\d+/.test(location.search)) { let a = +location.search.match(/seed
 <script type="module">
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const V3 = THREE.Vector3;
@@ -192,7 +191,9 @@ function hash3(v) { const s = Math.sin(v.x * 127.1 + v.y * 311.7 + v.z * 74.7) *
 // ---------------------------------------------------------------- renderer / scene
 // phones and tablets get fewer grass blades, a smaller shadow map and a lower pixel ratio
 const MOBILE = matchMedia('(pointer: coarse)').matches;
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: false });       // (edges are smoothed in the buffer the picture is drawn into: see `post`)
+// asking the driver for its messages after every shader makes the browser wait for it: only with ?debug in the address
+renderer.debug.checkShaderErrors = /[?&]debug\b/.test(location.search);
 // quality knobs the adaptive governor (js/features/perf.js) turns; these defaults are full quality
 const gfx = { maxPixelRatio: Math.min(devicePixelRatio, MOBILE ? 1.5 : 2), animLOD: 1 };
 renderer.setPixelRatio(gfx.maxPixelRatio);
@@ -215,25 +216,30 @@ const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 65
 // gfx.post = false (or the files failing to load) draws straight to the screen as before.
 const post = await (async () => {
   try {
-    const [{ EffectComposer }, { UnrealBloomPass }, { OutputPass }, { SMAAPass }, { N8AOPass }] = await Promise.all([
+    const [{ EffectComposer }, { UnrealBloomPass }, { OutputPass }, { N8AOPass }] = await Promise.all([
       import('three/addons/postprocessing/EffectComposer.js'), import('three/addons/postprocessing/UnrealBloomPass.js'),
-      import('three/addons/postprocessing/OutputPass.js'), import('three/addons/postprocessing/SMAAPass.js'), import('./js/vendor/N8AO.js')]);
+      import('three/addons/postprocessing/OutputPass.js'), import('./js/vendor/N8AO.js')]);
     const composer = new EffectComposer(renderer);
     const ao = new N8AOPass(scene, camera, innerWidth, innerHeight);
     Object.assign(ao.configuration, { aoRadius: 1.1, distanceFalloff: 1.0, intensity: 2.4, halfRes: true, depthAwareUpsampling: true, gammaCorrection: false, transparencyAware: false });
-    ao.setQualityMode('Medium');
+    ao.setQualityMode('Medium'); ao.configuration.aoSamples = 8; ao.configuration.denoiseSamples = 4;
     // Left to itself the pass notices see-through things in the world (water, hair, the sky) and then draws the whole world two
     // more times every frame to keep its shading off them: three times the work on the processor. The shading is faint there anyway.
     ao.autoDetectTransparency = false; ao.configuration.transparencyAware = false;
     const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.16, 0.6, 1.15);   // strength, radius, threshold (only what is brighter than white)
-    const smaa = new SMAAPass(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
-    composer.addPass(ao); composer.addPass(bloom); composer.addPass(new OutputPass()); composer.addPass(smaa);
-    return { composer, ao, bloom, smaa };
+    const bloomSize = bloom.setSize.bind(bloom); bloom.setSize = (w, h) => bloomSize(Math.ceil(w / 2), Math.ceil(h / 2));   // a glow is blurred anyway: half size looks the same
+    // Edges are smoothed while the world is drawn (each pixel samples shapes in several places), not guessed from the finished
+    // picture (SMAA, used before): that looked fine standing still, but edges broke up and crawled when the view turned.
+    gfx.setSamples = (n) => { if (ao.beautyRenderTarget.samples !== n) { ao.beautyRenderTarget.samples = n; ao.beautyRenderTarget.dispose(); } };
+    gfx.setSamples(2);
+    composer.addPass(ao); composer.addPass(bloom); composer.addPass(new OutputPass());
+    return { composer, ao, bloom };
   } catch (e) { console.warn('finishing passes not loaded, drawing plainly', e); return null; }
 })();
 gfx.post = !!post;
-// the finishing passes smooth the edges themselves: past 1.5 screen pixels per pixel they cost a great deal for nothing you can see
-if (post && !MOBILE && gfx.maxPixelRatio > 1.5) { gfx.maxPixelRatio = 1.5; renderer.setPixelRatio(1.5); post.composer.setPixelRatio(1.5); }
+// a steady 60 pictures a second matters more than the last bit of sharpness: with smoothed edges, 1.25 is enough, and it leaves
+// room to spare (at 1.5 the quality governor kept having to drop the resolution in busy places, which showed far more)
+if (post && !MOBILE && gfx.maxPixelRatio > 1.25) { gfx.maxPixelRatio = 1.25; renderer.setPixelRatio(1.25); post.composer.setPixelRatio(1.25); }
 // Resizing the canvas empties it. A change of render scale that lands after this frame's picture was drawn (the quality governor
 // runs in its own animation-frame callback, after the game's) would leave a blank canvas on screen until the next picture: a
 // flash. So a new scale only waits here, and takes effect just before the next picture is drawn.
@@ -242,7 +248,7 @@ gfx.setPixelRatio = (pr) => { pendingPR = pr; };
 gfx.passes = post;
 function drawFrame() {
   if (pendingPR && Math.abs(pendingPR - renderer.getPixelRatio()) > 0.001) { renderer.setPixelRatio(pendingPR); post?.composer.setPixelRatio(pendingPR); }
-  pendingPR = 0;
+  pendingPR = 0; grass.material.uniforms.uPx.value = renderer.domElement.height * 0.5;
   if (post && gfx.post) post.composer.render(); else renderer.render(scene, camera);
 }
 
@@ -251,8 +257,8 @@ const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x5b6a3c, 1.1);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff1dd, 2.6);
 sun.castShadow = true;
-// shadows reach 22 m around you (they used to stop at 9 m), as sharp as before: a map twice as wide
-sun.shadow.mapSize.setScalar(MOBILE ? 1024 : 4096);
+// shadows reach 22 m around you, 2 cm to a pixel
+sun.shadow.mapSize.setScalar(MOBILE ? 1024 : 2048);
 const sc = sun.shadow.camera; sc.left = -22; sc.right = 22; sc.top = 22; sc.bottom = -22; sc.near = 1; sc.far = 80;
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
 scene.add(sun, sun.target);
@@ -289,29 +295,74 @@ const SKIES = {
   overcast: { file: 'overcast_soil_puresky', level: 0.36 },
 };
 const skyPhoto = { tex: null, cur: null, hor: new THREE.Color(0xc9d6e0), gain: 1, k: 0, fade: 0 };
-function loadSky(key) {
-  const S = SKIES[key]; if (S.state) return; S.state = 'loading';
-  new RGBELoader().load(`assets/sky/${S.file}_4k.hdr`, (t) => {
-    t.mapping = THREE.EquirectangularReflectionMapping;
-    // where the sun is in the photo (its brightest spot) and the colour of its horizon, which the distance haze fades to
-    const { data, width: w, height: h } = t.image, f = THREE.DataUtils.fromHalfFloat, half = data instanceof Uint16Array, px = (i) => half ? f(data[i]) : data[i];
-    let best = -1, bu = 0, bv = 0, n = 0, lumSum = 0, lumW = 0; const hor = [0, 0, 0];
-    for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) {
-      const i = (y * w + x) * 4, r = px(i), g = px(i + 1), b = px(i + 2), l = r + g + b, v = 1 - (y + 0.5) / h;
+// Reading a 4096 x 2048 photo takes a quarter of a second, so a worker does it while the game runs on. It hands back the picture
+// in the compact RGB9E5 format (exactly the file's own precision, half the memory), the brightest spot, the horizon's colour and the
+// average brightness of the sky (the sun's disc left out).
+function readSky(buf) {
+  const b = new Uint8Array(buf); let p = 0;
+  const line = () => { let t = ''; while (b[p] !== 10) t += String.fromCharCode(b[p++]); p++; return t; };
+  while (line() !== '') { /* header */ }
+  const [, H, , W] = line().split(' '), h = +H, w = +W, out = new Uint32Array(w * h), row = new Uint8Array(w * 4), P2 = new Float64Array(256);
+  for (let e = 0; e < 256; e++) P2[e] = Math.pow(2, e - 136);
+  let best = -1, bu = 0, bv = 0, n = 0, lumSum = 0, lumW = 0; const hor = [0, 0, 0];
+  for (let y = 0; y < h; y++) {
+    if (b[p] !== 2 || b[p + 1] !== 2 || ((b[p + 2] << 8) | b[p + 3]) !== w) throw new Error('unexpected sky file');
+    p += 4;
+    for (let c = 0; c < 4; c++) for (let x = c * w, end = x + w; x < end;) { let k = b[p++]; if (k > 128) { k -= 128; row.fill(b[p++], x, x + k); x += k; } else { row.set(b.subarray(p, p + k), x); x += k; p += k; } }
+    const v = 1 - (y + 0.5) / h, cw = v > 0.5 ? Math.cos((v - 0.5) * Math.PI) : 0, o = (h - 1 - y) * w;
+    for (let x = 0; x < w; x++) {
+      const R = row[x], G = row[x + w], B = row[x + 2 * w], e = row[x + 3 * w], E = e - 113;
+      out[o + x] = E > 31 ? 0xffffffff : E >= 0 ? ((E << 27) | (B << 19) | (G << 10) | (R << 1)) >>> 0 : E > -9 ? (((B * 2) >> -E) << 18) | (((G * 2) >> -E) << 9) | ((R * 2) >> -E) : 0;
+      if ((x | y) & 1) continue;
+      const k = P2[e], l = (R + G + B) * k;
       if (l > best) { best = l; bu = (x + 0.5) / w; bv = v; }
-      if (v > 0.5) { const cw = Math.cos((v - 0.5) * Math.PI); lumSum += Math.min(l / 3, 8) * cw; lumW += cw; }   // average sky brightness, the sun's disc left out
-      if (v > 0.505 && v < 0.535 && l < 12) { hor[0] += r; hor[1] += g; hor[2] += b; n++; }
+      if (cw) { lumSum += Math.min(l / 3, 8) * cw; lumW += cw; }
+      if (v > 0.505 && v < 0.535 && l < 12) { hor[0] += R * k; hor[1] += G * k; hor[2] += B * k; n++; }
     }
-    const th = Math.max(0.24, (bv - 0.5) * Math.PI), ph = (bu - 0.5) * TAU;
-    S.sun = [Math.cos(ph) * Math.cos(th), Math.sin(th), Math.sin(ph) * Math.cos(th)];
-    S.hor = n ? new THREE.Color(hor[0] / n, hor[1] / n, hor[2] / n) : new THREE.Color(0xc9d6e0);
-    S.mean = lumSum / lumW; S.gain = S.level / S.mean;             // every photo is shown at the brightness we choose for it, whatever its exposure
-    S.tex = t; S.state = 'ready';
-    // the sun light comes from where the photo's sun is (an overcast photo has none to speak of)
-    SKY_OF_TIME.forEach((k, i) => { if (k === key) TIMES[i].sun = S.sun; });
-    setEnv(timeIdx, wxIdx, !skyPhoto.tex);
-  });
+  }
+  return { out, w, h, bu, bv, mean: lumSum / lumW, hor: n ? hor.map(x => x / n) : null };
 }
+let skyWorker = null, skyPMREM = null;
+const readSkyAway = (url) => new Promise((res, rej) => {
+  skyWorker ??= new Worker(URL.createObjectURL(new Blob([`${readSky}; onmessage = async ({ data: url }) => { try { const r = await fetch(url); if (!r.ok) throw new Error(r.status); const s = readSky(await r.arrayBuffer()); postMessage({ url, s }, [s.out.buffer]); } catch (e) { postMessage({ url, err: String(e) }); } }`], { type: 'text/javascript' })));
+  const on = ({ data }) => { if (data.url !== url) return; skyWorker.removeEventListener('message', on); data.err ? rej(new Error(data.err)) : res(data.s); };
+  skyWorker.addEventListener('message', on); skyWorker.postMessage(url);
+});
+async function loadSky(key) {
+  const S = SKIES[key]; if (S.state) return; S.state = 'loading';
+  let d; try { d = await readSkyAway(new URL(`assets/sky/${S.file}_4k.hdr`, document.baseURI).href); } catch (e) { console.warn('sky photo not loaded', e); return; }
+  const t = new THREE.DataTexture(d.out, d.w, d.h, THREE.RGBFormat, THREE.UnsignedInt5999Type, THREE.EquirectangularReflectionMapping, THREE.RepeatWrapping, THREE.ClampToEdgeWrapping, THREE.LinearFilter, THREE.LinearFilter);
+  t.internalFormat = 'RGB9_E5'; t.needsUpdate = true;
+  // where the sun is in the photo (its brightest spot) and the colour of its horizon, which the distance haze fades to
+  const th = Math.max(0.24, (d.bv - 0.5) * Math.PI), ph = (d.bu - 0.5) * TAU;
+  S.sun = [Math.cos(ph) * Math.cos(th), Math.sin(th), Math.sin(ph) * Math.cos(th)];
+  S.hor = d.hor ? new THREE.Color(...d.hor) : new THREE.Color(0xc9d6e0);
+  S.mean = d.mean; S.gain = S.level / S.mean;             // every photo is shown at the brightness we choose for it, whatever its exposure
+  // sent to the graphics chip and turned into light now, one thing a frame, so that nothing has to wait when the sky changes
+  const pause = () => new Promise(r => requestAnimationFrame(r));
+  await pause(); renderer.initTexture(t);
+  await pause(); skyPMREM ??= new THREE.PMREMGenerator(renderer); S.env = skyPMREM.fromEquirectangular(t).texture;
+  S.tex = t; S.state = 'ready';
+  // the sun light comes from where the photo's sun is (an overcast photo has none to speak of)
+  SKY_OF_TIME.forEach((k, i) => { if (k === key) TIMES[i].sun = S.sun; });
+  setEnv(timeIdx, wxIdx, !skyPhoto.tex);
+}
+// the photo behind the world, drawn straight from the picture. (As scene.background three.js first turns each photo into a cube
+// of six 2048 x 2048 pictures: 200 MB apiece and a long pause when the sky changes.)
+const photoDome = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { map: { value: null }, gain: { value: 1 } },
+  vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = (projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0)).xyww; }`,
+  fragmentShader: `varying vec3 vDir; uniform sampler2D map; uniform float gain;
+    void main(){
+      vec3 d = normalize(vDir);
+      gl_FragColor = vec4(texture2D(map, vec2(atan(d.z, d.x) * 0.15915494 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5)).rgb * gain, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`
+}));
+photoDome.frustumCulled = false; photoDome.visible = false; photoDome.renderOrder = 1e6;      // after everything solid: only where nothing hides it
+photoDome.onBeforeRender = () => { photoDome.material.uniforms.gain.value = scene.backgroundIntensity; };
+scene.add(photoDome);
 const SKY_OF_TIME = ['golden', 'day', 'golden', 'dusk'];       // dawn, day, golden hour, dusk
 const skyWanted = () => wxIdx > 0 ? 'overcast' : SKY_OF_TIME[timeIdx];
 // called every frame: fade to the photo the time and weather call for, loading it the first time
@@ -320,10 +371,10 @@ function updateSkyPhoto(dt) {
   loadSky(want);
   if (skyPhoto.cur !== want && S.state === 'ready') {
     skyPhoto.fade = Math.max(0, skyPhoto.fade - dt * 1.6);
-    if (skyPhoto.fade <= 0) { skyPhoto.cur = want; skyPhoto.tex = S.tex; skyPhoto.hor.copy(S.hor); skyPhoto.gain = S.gain; scene.background = S.tex; scene.environment = S.tex; }
+    if (skyPhoto.fade <= 0) { skyPhoto.cur = want; skyPhoto.tex = S.tex; skyPhoto.hor.copy(S.hor); skyPhoto.gain = S.gain; photoDome.material.uniforms.map.value = S.tex; photoDome.visible = true; scene.environment = S.env; }
   } else if (skyPhoto.cur === want) skyPhoto.fade = Math.min(1, skyPhoto.fade + dt * 1.6);
 }
-setTimeout(() => Object.keys(SKIES).forEach(loadSky), 8000);   // fetch the others quietly once the game is running
+setTimeout(async () => { for (const k of Object.keys(SKIES)) await loadSky(k); }, 8000);   // fetch the others quietly, one by one, once the game is running
 
 // ---------------------------------------------------------------- terrain
 // The show-jumping arena is an oval kept perfectly flat: centre (-30, 0), radii 30 (x) and 45 (z).
@@ -724,13 +775,13 @@ const grass = (() => {
       uCenter: { value: new V3() }, uR: { value: GRASS_R }, uTime: { value: 0 },
       uBase: { value: new THREE.Color(0x2c4214) }, uTip: { value: new THREE.Color(0x8fa246) },
       fogColor: { value: FOG }, fogNear: { value: scene.fog.near }, fogFar: { value: scene.fog.far },
-      uIsle: { value: isleTexture() }, uHorse: { value: new V3() }, uLight: { value: new THREE.Color(1, 1, 1) },
+      uIsle: { value: isleTexture() }, uPx: { value: 1000 }, uHorse: { value: new V3() }, uLight: { value: new THREE.Color(1, 1, 1) },
     },
     vertexShader: `
-      uniform vec3 uCenter, uHorse; uniform float uR, uTime;
+      uniform vec3 uCenter, uHorse; uniform float uR, uTime, uPx;
       attribute vec2 aOffset, aScale; attribute float aRot, aVar;
       ${TERRAIN_GLSL}
-      varying float vH, vVar, vDepth, vIsle;
+      varying float vH, vVar, vDepth, vIsle, vThin;
       void main(){
         vec2 rel = mod(aOffset - uCenter.xz + uR * 0.5, uR) - uR * 0.5;
         vec2 wp = uCenter.xz + rel;
@@ -741,10 +792,16 @@ const grass = (() => {
         vec3 vb = (viewMatrix * vec4(wp.x, 0.0, wp.y, 1.0)).xyz;
         float wz = -vb.z + 8.0;
         if (fade <= 0.0 || wz < 0.0 || abs(vb.x) * projectionMatrix[0][0] > wz + 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+        // a blade thinner than a pixel flickers on and off as the view turns (the whole field seemed to crawl). So far blades are
+        // drawn wide enough to cover one and a bit, and as many fewer of them: the same amount of green, and steady.
+        float wide = max(1.0, 1.35 * max(-vb.z, 1.0) / (aScale.x * projectionMatrix[1][1] * uPx));
+        fade *= smoothstep(0.0, 0.12, 1.0 / wide - fract(aVar * 57.31) * 0.9);
+        if (fade <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+        vThin = 1.0 - 1.0 / wide;
         vec2 land = landFade(wp); fade *= land.x; vIsle = land.y;
         if (fade <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
         float h = position.y;
-        vec3 p = vec3(position.x * aScale.x, h * aScale.y * fade, 0.0);
+        vec3 p = vec3(position.x * aScale.x * wide, h * aScale.y * fade, 0.0);
         float c = cos(aRot), s = sin(aRot);
         p = vec3(p.x * c, p.y, p.x * s);
         float w = sin(uTime * 1.6 + wp.x * 0.31 + wp.y * 0.17) * 0.6 + sin(uTime * 3.3 + wp.x * 1.7 + wp.y * 0.9) * 0.25;
@@ -759,10 +816,11 @@ const grass = (() => {
       }`,
     fragmentShader: `
       uniform vec3 uBase, uTip, fogColor, uLight; uniform float fogNear, fogFar;
-      varying float vH, vVar, vDepth, vIsle;
+      varying float vH, vVar, vDepth, vIsle, vThin;
       void main(){
-        vec3 col = mix(mix(uBase, vec3(0.3, 0.24, 0.08), vIsle), mix(uTip, vec3(0.6, 0.48, 0.2), vIsle), vH) * (0.75 + 0.5 * vVar);   // dry gold on the island
-        col *= (0.55 + 0.6 * vH) * uLight;
+        float HH = mix(vH, 0.5, 0.6 * vThin), VV = mix(vVar, 0.5, 0.6 * vThin);      // and far ones differ less from each other
+        vec3 col = mix(mix(uBase, vec3(0.3, 0.24, 0.08), vIsle), mix(uTip, vec3(0.6, 0.48, 0.2), vIsle), HH) * (0.75 + 0.5 * VV);   // dry gold on the island
+        col *= (0.55 + 0.6 * HH) * uLight;
         col = mix(col, fogColor, smoothstep(fogNear, fogFar, vDepth));
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
@@ -817,7 +875,7 @@ const scan = (() => {
   };
   return { tex, load, leaves, bark, rock: bark, twig, pbr };
 })();
-function scatterLOD(src, lo = null, loDist = 70) {              // lo: { geometry, material } drawn instead past loDist metres (null geometry: nothing)
+function scatterLOD(src, lo = null, loDist = 48) {              // lo: { geometry, material } drawn instead past loDist metres (null geometry: nothing)
   const N = src.count, geo = src.geometry; if (!geo.boundingSphere) geo.computeBoundingSphere();
   const m = new THREE.Matrix4(), c = new V3(), sc = new V3(), q = new THREE.Quaternion(), pos = new Float32Array(N * 4);
   for (let i = 0; i < N; i++) {
@@ -862,7 +920,7 @@ function updateScatterLOD(cam) {
       dst.instanceMatrix.array.set(sm.subarray(i * 16, i * 16 + 16), k * 16);
       if (sCol) dst.instanceColor.array.set(sCol.subarray(i * 3, i * 3 + 3), k * 3);
     }
-    for (const [im, n] of [[near, nn], [far, nf], [dist, nd]]) { if (!im) continue; im.count = n; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; im.boundingSphere = null; }
+    for (const [im, n] of [[near, nn], [far, nf], [dist, nd]]) { if (!im) continue; im.count = n; for (const [A, k] of [[im.instanceMatrix, 16], [im.instanceColor, 3]]) if (A) { A.clearUpdateRanges(); if (n) { A.addUpdateRange(0, n * k); A.needsUpdate = true; } } im.boundingSphere = null; }
   }
 }
 (() => {
@@ -893,7 +951,7 @@ function updateScatterLOD(cam) {
   const blobSets = [scatterLOD(trunks), scatterLOD(crowns)];
 
   // ---- scanned trees (assets/trees: Poly Haven scans, CC0, cut down to game size by tools/build_tree.py): a jacaranda and, two
-  // trees in five, a smaller broadleaf. Close up: the detailed model (36k to 38k triangles); past 70 m: a light one. The blob trees
+  // trees in five, a smaller broadleaf. Close up: the detailed model (36k to 38k triangles); past 48 m: a light one. The blob trees
   // above stand in until the files have arrived.
   const kinds = [{ name: 'jacaranda', K: 0.42, leafNor: true }, { name: 'broadleaf', K: 1.45 }];    // K: the scans are 19.5 m and 4.5 m tall; ours are 5 to 13 m
   const kindOf = (i) => hash3(new V3(i * 0.73, 5.5, i * 1.31)) < 0.4 ? 1 : 0;
@@ -4653,7 +4711,7 @@ function footfall(R, s, L, i, ctl, refV, wg) {
 
 // ---------------------------------------------------------------- camera
 const camState = { yaw: 0, pos: new V3(0, 2.5, -7), look: new V3() };
-const _ct = new V3(), _cw = new V3(), _cf = new V3();       // reused every frame
+const _ct = new V3(), _cw = new V3(), _cf = new V3(), _sr = new V3(), _su = new V3();       // reused every frame
 function updateCamera(dt, time) {
   const F = camFocus();
   if (!dragging && time - lastDrag > 2.5 && Math.abs(F.speed) > 0.3) { camYawOff = damp(camYawOff, 0, 0.8, dt); camPitch = damp(camPitch, CAM_PITCH, 0.8, dt); }
@@ -4681,8 +4739,13 @@ function updateCamera(dt, time) {
   camera.lookAt(camState.look);
 
   // shadow + grass follow
-  sun.position.set(F.x, F.rootY, F.z).addScaledVector(sunDir, 40);
+  // (moved in whole pixels of the shadow map: sliding it smoothly made the edge of every shadow crawl as you rode)
+  const texel = (sc.right - sc.left) / sun.shadow.mapSize.x;
+  _sr.set(sunDir.z, 0, -sunDir.x).normalize(); _su.crossVectors(sunDir, _sr);
   sun.target.position.set(F.x, F.rootY, F.z);
+  const sr = sun.target.position.dot(_sr), su = sun.target.position.dot(_su);
+  sun.target.position.addScaledVector(_sr, Math.round(sr / texel) * texel - sr).addScaledVector(_su, Math.round(su / texel) * texel - su);
+  sun.position.copy(sun.target.position).addScaledVector(sunDir, 40);
   const fwd = _cf.subVectors(camState.look, camState.pos).setY(0).normalize();
   grass.material.uniforms.uCenter.value.set(F.x + fwd.x * 14, 0, F.z + fwd.z * 14);
   grass.material.uniforms.uHorse.value.set(st.x, 0, st.z);
@@ -5415,15 +5478,17 @@ let hudKmh = '';
 scene.onBeforeRender = (r, s, cam) => { updateScatterLOD(cam); };
 // battery: never draw more than 60 times a second (a 120 Hz screen would double the work for nothing), and draw much less
 // when nobody is playing: 20 a second on the title screen or when the window is in the background, 5 while paused
-let frameDue = 0;
+let lastDrawn = performance.now() - 16;
 const frameRate = () => SU.pauseCount > 0 ? 5 : (!startEl.classList.contains('gone') || !document.hasFocus()) ? 20 : 60;
 function frame(now = performance.now()) {
   requestAnimationFrame(frame);
-  if (now < frameDue - 2) return;                       // 2 ms of slack so a 60 Hz screen never skips a frame
-  const every = 1000 / frameRate();
-  frameDue = Math.min(Math.max(frameDue + every, now), now + every);   // (the upper bound makes a faster rate take effect at once)
-  const dt = Math.min(clock.getDelta(), 0.05);
-  const time = clock.elapsedTime;
+  // Counted from the last picture drawn, with enough slack that screens up to 100 Hz draw on every refresh and a 120 Hz one on
+  // every second refresh: always the same number of refreshes apart, also after a late one.
+  if (now - lastDrawn < 1000 / frameRate() - 7.2) return;
+  // `now` is the time the screen gives this frame, evenly spaced. The time at which this code happens to run is not, and moving the
+  // world by that made turns look jerky even when no frame was late.
+  const dt = clamp((now - lastDrawn) / 1000, 0, 0.05); lastDrawn = now;
+  const time = clock.elapsedTime += dt;
   if (!SU.pauseCount) stepWorld(dt, time);
   // perf: only touch the DOM when the number changes (rewriting innerHTML every frame forces a style/layout pass)
   const kmh = (Math.abs(camFocus().speed) * 3.6).toFixed(0);

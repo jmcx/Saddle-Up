@@ -134,7 +134,7 @@ export function init(SU) {
   // ------------------------------------------------------------------ the board, the map and the big numbers
   const css = document.createElement('style');
   css.textContent = `
-#su-race { position: fixed; top: 146px; left: 16px; z-index: 6; display: none; box-sizing: border-box; width: 250px; color: #fff; background: rgba(20,22,18,0.62); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,0.22); border-radius: 14px; padding: 10px 14px; font-size: 14.5px; line-height: 1.4; }
+#su-race { position: fixed; top: 146px; left: 16px; z-index: 6; display: none; box-sizing: border-box; width: 250px; color: #fff; background: rgba(20,22,18,0.76); border: 1px solid rgba(255,255,255,0.22); border-radius: 14px; padding: 10px 14px; font-size: 14.5px; line-height: 1.4; }
 #su-race.show { display: block; } body:not(.touch) #dock > #su-race { pointer-events: auto; }
 #su-race .top { display: flex; justify-content: space-between; align-items: baseline; } #su-race .pos { font-size: 30px; font-weight: 800; } #su-race .pos small { font-size: 15px; font-weight: 600; opacity: .8; } #su-race .clk { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; }
 #su-race canvas { display: block; width: 100%; margin-top: 4px; } #su-race .tip { font-size: 13px; opacity: .9; } #su-race ol { margin: 6px 0; padding-left: 24px; } #su-race li.me { font-weight: 800; color: #ffe08a; }

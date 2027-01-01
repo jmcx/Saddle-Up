@@ -195,7 +195,7 @@ export function init(SU) {
   const css = document.createElement('style');
   css.textContent = `
 #su-space { position: fixed; top: 146px; left: 50%; transform: translateX(-50%); z-index: 5; display: none; box-sizing: border-box; width: max-content; max-width: calc(100vw - 24px); pointer-events: none;
-  color: #fff; background: rgba(14,16,34,0.66); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid rgba(160,200,255,0.3); border-radius: 12px; padding: 7px 14px; font-size: 15px; font-weight: 600; text-align: center; }
+  color: #fff; background: rgba(14,16,34,0.8); border: 1px solid rgba(160,200,255,0.3); border-radius: 12px; padding: 7px 14px; font-size: 15px; font-weight: 600; text-align: center; }
 body.touch #su-space { top: auto; bottom: 236px; }
 #su-space.show { display: block; } #su-space small { display: block; font-size: 12.5px; font-weight: 500; opacity: .85; }`;
   document.head.append(css);

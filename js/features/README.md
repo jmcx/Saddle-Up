@@ -35,7 +35,7 @@ No build step, no dependencies: plain ES modules, three.js via `SU.THREE` (never
 | `SU.ready` | a promise that resolves once every feature has been initialised (`SU.emit('ready')` fires at the same time) |
 | `SU.BREEDS`, `SU.PERSONS`, `SU.buildPerson`, `SU.horseOf(R)`, `SU.camFocus()`, `SU.gait`, `SU.course` | more of the core: breed and rider configs, the entry of a rig, what the camera follows, the current gait and course key |
 | `SU.herd` | the three loose horses of the meadow `{ R, s, ... }`. `js/features/pasture` rebuilds them as light rigs and sets `SU.herdOwned = true`, which stands the core's herd update down |
-| `SU.gfx` | for the quality governor: `maxPixelRatio`, `animLOD` (1 = full; less pulls the stable horses' animation-LOD distances in), `grass` (its `geometry.instanceCount` is the live blade count), `GRASS_N`, `sun`, `herd` |
+| `SU.gfx` | for the quality governor: `setPixelRatio(pr)` and `setSamples(n)` (edge smoothing; both take effect with the next picture, never leaving a blank one), `maxPixelRatio`, `animLOD` (1 = full; less pulls the stable horses' animation-LOD distances in), `grass` (its `geometry.instanceCount` is the live blade count), `GRASS_N`, `sun`, `herd` |
 | `SU.perf` | `js/features/perf.js`: `level` (0 = full quality), `levels`, `fps`, `auto`, `set(level \| 'auto')`, `batchRig(R)`, `batching(on)` and `occlusion(on)` (A/B switches for debugging), `occluded` (how many rigs the occlusion test hides now) |
 
 ### Rigs, batching and occlusion
@@ -72,6 +72,9 @@ query says they are fully behind walls (never when the camera is inside the rig'
 - **Language:** all new text shown to the player is in French, simple enough for a 7-10 year old. Code and comments in English.
 - **Keys taken:** arrows/WASD, Space, Tab, E, Q, P, C, R, T, Y, U, M, 1-8, and **F = interact** (owned by `ui.js`). Don't bind new global keys;
   add an interaction instead, and put choices in a `SU.ui.menu`.
+- **No `backdrop-filter` (blurred glass) on anything shown while riding.** The browser blurs the whole moving picture again behind every panel, every frame: it took the game from 60 to 47 pictures a second. Use a darker background instead.
+- **Nothing thinner than a pixel in large numbers.** Thin far-off things flicker as the view turns. The grass widens its far blades and draws fewer of them (`vThin` in `index.html`).
+- **Nothing heavy the first time.** `perf.js` prepares every shader, texture and shape at the start and again after files load; read big files in a worker (see `readSky`).
 - **Performance is a requirement, not a nice-to-have.** The game must stay as smooth as before on a phone.
   - Per-frame work goes through `SU.onUpdate` with a `near` radius, so it costs nothing when you are elsewhere, and `hz` when it needn't run every frame.
   - Static scenery: merge geometry per material (`SU.mergeGeometries`) or use `InstancedMesh`. Aim for at most a handful of extra draw calls per feature. Share materials; no new lights; no per-frame allocation (reuse vectors).
