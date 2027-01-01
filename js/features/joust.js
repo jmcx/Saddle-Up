@@ -217,7 +217,7 @@ export function init(SU) {
   const css = document.createElement('style');
   css.textContent = `
 #su-joust { position: fixed; top: 146px; left: 50%; transform: translateX(-50%); z-index: 5; display: none; box-sizing: border-box; width: max-content; max-width: calc(100vw - 24px); pointer-events: none;
-  color: #fff; background: rgba(20,22,18,0.6); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,0.22); border-radius: 12px; padding: 7px 14px; font-size: 15px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+  color: #fff; background: rgba(20,22,18,0.74); border: 1px solid rgba(255,255,255,0.22); border-radius: 12px; padding: 7px 14px; font-size: 15px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
 body.touch #su-joust { top: auto; bottom: 236px; }
 #su-joust.show { display: block; } #su-joust small { display: block; font-size: 12.5px; font-weight: 500; opacity: .85; }
 #su-aim { position: fixed; left: 0; top: 0; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 2px solid rgba(255,255,255,.55); box-shadow: 0 0 0 1px rgba(0,0,0,.35); z-index: 4; display: none; pointer-events: none; will-change: transform; }

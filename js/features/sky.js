@@ -53,7 +53,7 @@ export function init(SU) {
   const css = document.createElement('style');
   css.textContent = `
 #su-sky { position: fixed; top: 146px; left: 50%; transform: translateX(-50%); z-index: 5; display: none; box-sizing: border-box; width: max-content; max-width: calc(100vw - 24px); pointer-events: none;
-  color: #fff; background: rgba(20,22,18,0.6); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,0.22); border-radius: 12px; padding: 7px 14px; font-size: 15px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+  color: #fff; background: rgba(20,22,18,0.74); border: 1px solid rgba(255,255,255,0.22); border-radius: 12px; padding: 7px 14px; font-size: 15px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
 body.touch #su-sky { top: auto; bottom: 236px; }
 #su-sky.show { display: block; } #su-sky small { display: block; font-size: 12.5px; font-weight: 500; opacity: .85; }`;
   document.head.append(css);
