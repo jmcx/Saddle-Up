@@ -229,6 +229,8 @@ const post = await (async () => {
   } catch (e) { console.warn('finishing passes not loaded, drawing plainly', e); return null; }
 })();
 gfx.post = !!post;
+// the finishing passes smooth the edges themselves: past 1.5 screen pixels per pixel they cost a great deal for nothing you can see
+if (post && !MOBILE && gfx.maxPixelRatio > 1.5) { gfx.maxPixelRatio = 1.5; renderer.setPixelRatio(1.5); post.composer.setPixelRatio(1.5); }
 gfx.setPixelRatio = (pr) => { renderer.setPixelRatio(pr); post?.composer.setPixelRatio(pr); };
 function drawFrame() { if (post && gfx.post) post.composer.render(); else renderer.render(scene, camera); }
 
