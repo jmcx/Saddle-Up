@@ -133,7 +133,8 @@ export function init(SU) {
   // shadow update every n frames, animation-LOD distance factor
   const LADDER = [
     [1.00, 1.0, 1, 1, 1], [0.85, 1.0, 1, 1, 1], [0.72, 1.0, 1, 1, 1], [0.60, 1.0, 1, 1, 1], [0.50, 1.0, 1, 1, 1],
-    [0.50, 0.6, 1, 1, 1], [0.42, 0.6, 1, 1, 0.7], [0.42, 0.4, 0.5, 1, 0.7], [0.36, 0.4, 0.5, 2, 0.5], [0.30, 0.3, 0.25, 2, 0.4],
+    // thinner grass makes the whole ground paler, which shows as a flash when the level moves: only the last two levels touch it
+    [0.42, 1.0, 1, 1, 0.7], [0.42, 1.0, 0.5, 1, 0.7], [0.36, 0.6, 0.5, 2, 0.5], [0.30, 0.4, 0.25, 2, 0.4],
   ];
   const settings = (l) => { const [ps, gr, sh, every, anim] = LADDER[l]; return { pr: Math.max(Math.min(0.6, maxPR), +(maxPR * ps).toFixed(2)), grass: Math.round(GRASS_N * gr), shadow: Math.max(256, shadowMax * sh), every, anim }; };
   // levels that change nothing on this device (e.g. the render scale is already at its floor) are skipped
@@ -161,7 +162,7 @@ export function init(SU) {
   const ban = new Map();                      // level -> { until, wait }: levels that failed a probe, with exponential back-off
   // futility: if two steps down bought nothing (the main thread is the bottleneck, or the screen is capped at 30 Hz), lower quality
   // can't help, so the quality is given back and we stop stepping down for a while
-  let downs = [], downBlockedUntil = 0;
+  let downs = [], downBlockedUntil = 0, futileWait = 20000;
   const hold = (ms) => { holdUntil = Math.max(holdUntil, performance.now() + ms); winT = winN = 0; };
   SU.on('reset', () => hold(2500));
   document.addEventListener('visibilitychange', () => hold(1500));
@@ -180,12 +181,16 @@ export function init(SU) {
     if (fps < target * 0.85) {
       goodFor = 0;
       if (probe && t - probe.at < 4000) {                  // the better level we tried can't keep up: go back and leave it alone for a while
-        const b = ban.get(level) ?? { wait: 15000 }; b.until = t + b.wait; b.wait = Math.min(b.wait * 2, 240000); ban.set(level, b);
+        const b = ban.get(level) ?? { wait: 60000 }; b.until = t + b.wait; b.wait = Math.min(b.wait * 2, 600000); ban.set(level, b);
         apply(probe.from); probe = null; lastChange = t; hold(1000); return;
       }
-      if (downs.length >= 2 && fps < downs[downs.length - 2].fps * 1.08) {          // two steps, no gain: undo them and wait
-        apply(downs[downs.length - 2].from); downs = []; downBlockedUntil = t + 20000; lastChange = t; hold(1000); return;
+      // a step down that bought nothing (the screen is capped at 30 Hz to save the battery, or the main thread is the bottleneck):
+      // take it back and leave the quality alone, for longer each time. Every change of level shows, so a level that keeps
+      // moving up and down looks like the picture flashing.
+      if (downs.length >= 1 && fps < downs[downs.length - 1].fps * 1.08) {
+        apply(downs[downs.length - 1].from); downs = []; downBlockedUntil = t + futileWait; futileWait = Math.min(futileWait * 2, 600000); lastChange = t; hold(1000); return;
       }
+      if (downs.length) futileWait = 20000;                // the last step helped
       if (t - lastChange > 1000 && t > downBlockedUntil && level < levels.length - 1) {
         downs.push({ from: level, fps }); if (downs.length > 3) downs.shift();
         apply(level + 1); lastChange = t; probe = null; hold(1000);
@@ -194,7 +199,7 @@ export function init(SU) {
       goodFor += W; downs = [];
       if (probe && t - probe.at > 4000) probe = null;    // the probe held: keep it
       const up = level - 1, b = ban.get(up);
-      if (level > 0 && goodFor >= 5 && !(b && t < b.until)) { probe = { from: level, at: t }; apply(up); lastChange = t; goodFor = 0; hold(1000); }
+      if (level > 0 && goodFor >= 20 && !(b && t < b.until)) { probe = { from: level, at: t }; apply(up); lastChange = t; goodFor = 0; hold(1000); }
     } else goodFor = 0;
   }
   requestAnimationFrame(tick);
