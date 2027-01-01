@@ -2417,9 +2417,9 @@ await new Promise((done) => new GLTFLoader().load('assets/horse/horse.glb', (g) 
 
 // ---- the scanned rider: a child avatar (Microsoft Rocketbox, prepared by tools/build_rider.py) worn over the game's own
 // figure. The figure's parts are still posed as before (poseRiding, poseStanding) but no longer drawn: each frame sixteen
-// bones are laid along them and the avatar's skin follows. Clothes are coloured here (jacket, breeches, boots, gloves) over
+// bones (and two more made here) are laid along them and the avatar's skin follows. Clothes are coloured here (jacket, breeches, boots, gloves) over
 // the avatar's folds and seams. If the files cannot be had, the simple figure is drawn as before.
-const RIDER_BONES = ['pelvis', 'torso', 'neck', 'head', 'uaL', 'faL', 'handL', 'thL', 'shL', 'footL', 'uaR', 'faR', 'handR', 'thR', 'shR', 'footR'];
+const RIDER_BONES = ['pelvis', 'torso', 'neck', 'head', 'uaL', 'faL', 'handL', 'thL', 'shL', 'footL', 'uaR', 'faR', 'handR', 'thR', 'shR', 'footR'], R_CHEST = 16, R_HAIR = 17;   // (+ two made here: the chest, so the back can bend, and the ponytail)
 const RIDER = { geo: null, J: null, tex: null, inv: null, frames: null, head: null, K: 1.2, HEAD_K: 1.1, WRIST: 0.045 };
 await (async () => {
   try {
@@ -2430,26 +2430,51 @@ await (async () => {
       if (!o.isSkinnedMesh) return;
       names = o.skeleton.bones.map(b => b.name);
       for (const b of o.skeleton.bones) J[b.name] = new V3().setFromMatrixPosition(b.matrixWorld);
-      geo[o.material.name] = o.geometry.clone().applyMatrix4(o.matrixWorld);
+      const g = geo[o.material.name] = o.geometry.clone().applyMatrix4(o.matrixWorld);
+      if (o.material.name !== 'leather') g.morphAttributes = {};                  // (only the gloves change shape: open or closed)
     });
     if (!geo.cloth || !geo.head || !geo.leather || RIDER_BONES.some(n => !J[n])) throw new Error('rider.glb: pieces or bones missing');
     const map = names.map(n => RIDER_BONES.indexOf(n));
     for (const k in geo) { const si = geo[k].attributes.skinIndex; for (let i = 0; i < si.array.length; i++) si.array[i] = Math.max(0, map[si.array[i]]); }
+    splitBones(geo.cloth, J, false); splitBones(geo.head, J, true);
     const tl = new THREE.TextureLoader(), tex = {};
     await Promise.all([['detail', 'body_detail', true], ['nor', 'body_nor', false], ['blonde', 'head_blonde', true], ['brown', 'head_brown', true]].map(async ([k, f, srgb]) => {
       const t = tex[k] = await tl.loadAsync(`assets/rider/${f}.jpg`); t.flipY = false; t.anisotropy = 4; if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     }));
-    // the size of the head (for fitting the helmet): the points that belong wholly to the head
+    // the size of the head (for fitting the helmet and setting it on the neck): the points that belong wholly to the head, without
+    // the ponytail, which hangs lower than the chin
     const P = geo.head.attributes.position, SI = geo.head.attributes.skinIndex, SW = geo.head.attributes.skinWeight, box = new THREE.Box3(), v = new V3();
-    for (let i = 0; i < P.count; i++) if (SI.getX(i) === 3 && SW.getX(i) > 0.95) box.expandByPoint(v.fromBufferAttribute(P, i));
+    for (let i = 0; i < P.count; i++) if (SI.getX(i) === 3 && SW.getX(i) > 0.95 && P.getZ(i) > -0.02) box.expandByPoint(v.fromBufferAttribute(P, i));
     // (and of the top of the skull alone, without ears or ponytail)
     const cap = RIDER.cap = new THREE.Box3();
     for (let i = 0; i < P.count; i++) if (SI.getX(i) === 3 && SW.getX(i) > 0.95 && P.getY(i) > box.max.y - 0.07) cap.expandByPoint(v.fromBufferAttribute(P, i));
     RIDER.head = box; RIDER.J = J; RIDER.tex = tex; RIDER.geo = geo;
   } catch (e) { console.warn('scanned rider not loaded, keeping the simple one', e); }
 })();
+// share the back's points out between the torso and a chest bone above it, and give the ponytail a bone of its own
+function splitBones(geo, J, hair) {
+  const P = geo.attributes.position, SI = geo.attributes.skinIndex, W = geo.attributes.skinWeight, w = new Float32Array(W.count * 4);
+  for (let i = 0; i < P.count; i++) {
+    const y = P.getY(i), z = P.getZ(i);
+    for (let k = 0; k < 4; k++) w[i * 4 + k] = W.getComponent(i, k);
+    const move = (from, to, f) => {
+      if (f <= 0) return;
+      for (let k = 0; k < 4; k++) if (SI.getComponent(i, k) === from && w[i * 4 + k] > 0) {
+        if (f >= 1) { SI.setComponent(i, k, to); return; }
+        let e = 0; for (let m = 1; m < 4; m++) if (w[i * 4 + m] < w[i * 4 + e]) e = m;
+        if (e === k) return;
+        const x = w[i * 4 + k]; w[i * 4 + k] = x * (1 - f); w[i * 4 + e] = x * f; SI.setComponent(i, e, to);
+        const s = w[i * 4] + w[i * 4 + 1] + w[i * 4 + 2] + w[i * 4 + 3]; for (let m = 0; m < 4; m++) w[i * 4 + m] /= s;
+        return;
+      }
+    };
+    move(1, R_CHEST, smooth(clamp((y - J.pelvis.y - 0.1) / 0.17, 0, 1)));
+    if (hair && z < -0.118 && y < 1.345) move(3, R_HAIR, smooth(clamp((1.325 - y) / 0.1, 0, 1)));
+  }
+  geo.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4));
+}
 // the frame of a limb bone: along the limb (y), with x the axis the joint below or above it folds about
-const _rx = new V3(), _ry = new V3(), _rz = new V3(), _rm = new THREE.Matrix4(), _rq = new THREE.Quaternion(), _rd = new V3(), _rd2 = new V3(), _rh = new V3(), _ru = new V3(), _rf = new V3();
+const _rx = new V3(), _ry = new V3(), _rz = new V3(), _rm = new THREE.Matrix4(), _rq = new THREE.Quaternion(), _rd = new V3(), _rd2 = new V3(), _rh = new V3(), _ru = new V3(), _rf = new V3(), _re = new THREE.Euler();
 function limbFrame(d, h, q) { _ry.copy(d); _rx.copy(h).addScaledVector(d, -h.dot(d)).normalize(); _rz.crossVectors(_rx, _ry); return q.setFromRotationMatrix(_rm.makeBasis(_rx, _ry, _rz)); }
 // how the avatar's points hang on each bone as it stands in its file (once)
 function riderInit() {
@@ -2470,6 +2495,9 @@ function riderInit() {
     len['th' + s] = limb(th, sh, hLeg); len['sh' + s] = limb(sh, foot, hLeg);
     rigid(new V3(foot.x, foot.y - 0.03 / K, foot.z + 0.06 / K));                  // foot: on the figure's boot
   }
+  rigid(new V3(0, J.pelvis.y + CHEST_Y / 1.073, -0.035));                          // chest
+  rigid(new V3(0, 1.325, -0.15));                                                 // ponytail: from where it is tied
+  RIDER.hairAt = new V3(0, 1.325, -0.15).sub(RIDER.headAt).multiplyScalar(HK);
   RIDER.inv = inv; RIDER.len = len;
 }
 // dress a figure in the avatar
@@ -2489,15 +2517,15 @@ function riderSkin(P, parts, helmet) {
     new THREE.MeshStandardMaterial({ map: fair ? T.blonde : T.brown, roughness: 0.62 }),
   ];
   P.mats.push(...mats);
-  const bones = RIDER_BONES.map(() => { const b = new THREE.Object3D(); P.group.add(b); return b; });
+  const bones = [...RIDER_BONES, 'chest', 'hair'].map(() => { const b = new THREE.Object3D(); P.group.add(b); return b; });
   const skeleton = new THREE.Skeleton(bones, RIDER.inv.map(m => m.clone()));
-  P.skin = { bones, meshes: [] };
+  P.skin = { bones, meshes: [], glove: null };
   [cloth, RIDER.geo.leather, RIDER.geo.head].forEach((geo, i) => {
     const m = new THREE.SkinnedMesh(geo, mats[i]); m.bind(skeleton, new THREE.Matrix4()); m.castShadow = m.receiveShadow = true; m.frustumCulled = false;
-    P.group.add(m); P.skin.meshes.push(m);
+    P.group.add(m); P.skin.meshes.push(m); if (i === 1) P.skin.glove = m;
   });
   // the helmet is sized and set to the avatar's head
-  const hb = RIDER.head, cp = RIDER.cap, HK = RIDER.HEAD_K, A = RIDER.headAt, halfW = (cp.max.x - cp.min.x) / 2 * HK * 1.06 + 0.012, top = (hb.max.y - A.y) * HK + 0.01, k = halfW / 0.104;
+  const hb = RIDER.head, cp = RIDER.cap, HK = RIDER.HEAD_K, A = RIDER.headAt, halfW = (cp.max.x - cp.min.x) / 2 * HK * 1.06 + 0.012, top = (cp.max.y - A.y) * HK + 0.01, k = halfW / 0.104;
   helmet.scale.set(k, k, ((cp.max.z - cp.min.z) / 2 * HK * 1.04 + 0.012) / 0.104); helmet.position.set(0, top - 0.128 * k, ((cp.min.z + cp.max.z) / 2 - A.z) * HK);
   // the bones are laid on the figure's parts just before the world is drawn, whatever posed them
   const up = THREE.Object3D.prototype.updateMatrixWorld;
@@ -2506,10 +2534,14 @@ function riderSkin(P, parts, helmet) {
 function riderSync(P) {
   const b = P.skin.bones, K = RIDER.K, L = RIDER.len;
   b[0].position.copy(P.pelvis.position); b[0].quaternion.copy(P.pelvis.quaternion); b[0].scale.set(1.3, 1.1, 1.2);
-  _ru.set(0, 1, 0).applyQuaternion(P.torso.quaternion); _rf.set(0, 0, 1).applyQuaternion(P.torso.quaternion);
+  _ru.set(0, 1, 0).applyQuaternion(P.torso.quaternion); _rf.set(0, 0, 1).applyQuaternion(P.chest.quaternion);
   b[1].position.copy(P.torso.position).addScaledVector(_ru, -0.22); b[1].quaternion.copy(P.torso.quaternion); b[1].scale.set(1.3, 1.073, 1.2);
-  b[2].position.copy(b[1].position).addScaledVector(_ru, 0.468).addScaledVector(_rf, -0.022); b[2].quaternion.copy(P.neckM.quaternion); b[2].scale.setScalar(1.15);
+  b[2].position.copy(P.neckAt); b[2].quaternion.copy(P.neckM.quaternion); b[2].scale.setScalar(1.15);
   b[3].position.copy(P.headG.position); b[3].quaternion.copy(P.headG.quaternion); b[3].scale.setScalar(RIDER.HEAD_K);
+  b[R_CHEST].position.copy(P.chest.position); b[R_CHEST].quaternion.copy(P.chest.quaternion); b[R_CHEST].scale.copy(b[1].scale);
+  const h = b[R_HAIR]; h.position.copy(RIDER.hairAt).applyQuaternion(P.headG.quaternion).add(P.headG.position);
+  h.quaternion.copy(P.headG.quaternion).multiply(_rq.setFromEuler(_re.set(P.hair.x, 0, P.hair.z))); h.scale.setScalar(RIDER.HEAD_K);
+  const gl = P.skin.glove.morphTargetInfluences; if (gl) { gl[0] = P.grip[0]; gl[1] = P.grip[1]; }
   let i = 4;
   for (const [sx, s] of [[1, 'L'], [-1, 'R']]) {
     const l = P.limbs[sx];
@@ -3545,7 +3577,8 @@ function buildPerson(look) {
     };
   }
   const P = { look, size: look.size, group: g, mats, pelvis, torso, neckM, headG, limbs, L_TH, L_SH, L_UA, L_FA,
-    lean: 0, rise: 0, release: 0, walk: 0, mode: 'ride', horse: null, tr: 0, cfg: null,
+    chest: new THREE.Object3D(), neckAt: new V3(), neckUp: 0.058, aims: newAims(), aims2: newAims(), grip: [0, 0], hair: { x: 0, z: 0, wx: 0, wz: 0, v: new V3(), at: null }, hold: null,
+    clock: Math.random() * 60, lean: 0, rise: 0, release: 0, fold: 0, gaze: 0, upAvg: 0, nkAvg: 0, mv: 0, was: 0, push: 0, walk: 0, mode: 'ride', horse: null, tr: 0, cfg: null,
     x: 0, z: 0, yaw: 0, speed: 0, turn: 0 };
   if (RIDER.geo && look.scan !== false) riderSkin(P, parts, helmet);
   return P;
@@ -3555,100 +3588,223 @@ function buildPerson(look) {
 function seatCfg(P, R) {
   const t = R.tack, rs = P.size / R.B.S, sp = t.seatPos;
   const kneeY = sp.y - 0.36 * rs, footY = sp.y - 0.62 * rs;
+  // hands over the withers, but no further than bent elbows reach
+  const handBase = new V3(t.handsBody.x / rs, (t.handsBody.y - sp.y) / rs, (t.handsBody.z - sp.z) / rs), sh = _w1.set(0.17, 0.44, 0.03);
+  handBase.y = Math.min(handBase.y, 0.3); handBase.sub(sh).clampLength(0, 0.42).add(sh);
   return {
     rs,
     footX: Math.max(0.16, (t.widthAt(footY) + 0.07) / rs), kneeX: Math.max(0.17, (t.widthAt(kneeY) + 0.08) / rs),
-    handBase: new V3(t.handsBody.x / rs, (t.handsBody.y - sp.y) / rs, (t.handsBody.z - sp.z) / rs),
+    handBase,
   };
 }
 
 const _p0 = new V3(), _u = new V3(), _sh = new V3(), _hd = new V3(), _hand = new V3(), _el = new V3(), _hip = new V3(), _ft = new V3(), _kn = new V3(), _pole = new V3();
 const _w1 = new V3(), _w2 = new V3(), _wc = new V3();
-// in the saddle: rising trot, half-seat, folding over jumps
-function poseRiding(P, R, s, g, dt) {
-  const r = P, c = P.cfg, { ww, wt, wg, ph, jW, J } = g;
-  let lean = 0.06 + wt * 0.12 + wg * 0.55;
-  let rise = wt * 0.085 * (0.5 + 0.5 * Math.cos(TAU * 2 * (ph - 0.32))) + wg * 0.11;
-  let release = 0;
+// ---- how people move. Each way of being (riding, on foot, getting on or off) fills in the same list of aims, all in the
+// person's own space with their feet on y = 0 (on foot) or their seat at the origin (riding); solvePose then lays the body
+// along them. Because the lists are alike, one way can be blended into another.
+//   p the hips · hL/hR hands · eL/eR where the elbows point · fL/fR ankles · kL/kR where the knees point
+//   pelvis, torso, chest, head: [pitch forward, turn, tilt] · tL/tR [toe down, toe out] · gL/gR how closed the hands are
+const AIM_V = ['p', 'hL', 'hR', 'eL', 'eR', 'fL', 'fR', 'kL', 'kR'], AIM_A = ['pelvis', 'torso', 'chest', 'head', 'tL', 'tR', 'grip'];
+const newAims = () => { const T = {}; for (const k of AIM_V) T[k] = new V3(); for (const k of AIM_A) T[k] = [0, 0, 0]; return T; };
+function blendAims(T, U, k) { for (const n of AIM_V) T[n].lerp(U[n], k); for (const n of AIM_A) for (let i = 0; i < 3; i++) T[n][i] = lerp(T[n][i], U[n][i], k); return T; }
+const CHEST_Y = 0.2, _pe = new THREE.Euler(0, 0, 0, 'YXZ'), _pq = new THREE.Quaternion(), _off = new V3();
+const turnTo = (q, a) => q.setFromEuler(_pe.set(a[0], a[1], a[2]));
+function solvePose(r, T, dt) {
+  const q = turnTo(_pq, T.pelvis), C = r.chest;
+  r.pelvis.position.copy(T.p).y += 0.02; r.pelvis.quaternion.copy(q);
+  turnTo(r.torso.quaternion, T.torso); turnTo(C.quaternion, T.chest);
+  r.torso.position.copy(T.p).add(_off.set(0, 0.22, 0).applyQuaternion(r.torso.quaternion));
+  C.position.copy(T.p).add(_off.set(0, CHEST_Y, 0).applyQuaternion(r.torso.quaternion));
+  // the neck bends half of the way from chest to head
+  turnTo(r.headG.quaternion, T.head);
+  r.neckM.quaternion.slerpQuaternions(C.quaternion, r.headG.quaternion, 0.5);
+  r.neckAt.copy(C.position).add(_off.set(0, 0.268, -0.022).applyQuaternion(C.quaternion));
+  r.neckM.position.copy(r.neckAt).add(_off.set(0, 0.035, 0.005).applyQuaternion(r.neckM.quaternion));
+  r.headG.position.copy(r.neckAt).add(_off.set(0, r.neckUp, 0.012).applyQuaternion(r.neckM.quaternion)).add(_off.set(0, 0.085, 0.016).applyQuaternion(r.headG.quaternion));
+  for (const sx of [1, -1]) {
+    const l = r.limbs[sx], s = sx > 0 ? 'L' : 'R';
+    const sh = _sh.copy(C.position).add(_off.set(0.17 * sx, 0.212, -0.012).applyQuaternion(C.quaternion));
+    _hand.copy(T['h' + s]); ik2(sh, _hand, r.L_UA, r.L_FA, _pole.copy(T['e' + s]), _el);
+    placeSeg(l.ua, sh, _el); placeSeg(l.fa, _el, _hand); l.hand.position.copy(_hand);
+    _hip.copy(T.p).add(_off.set(sx * 0.1, -0.02, 0).applyQuaternion(r.pelvis.quaternion));
+    _ft.copy(T['f' + s]); ik2(_hip, _ft, r.L_TH, r.L_SH, _pole.copy(T['k' + s]), _kn);
+    placeSeg(l.th, _hip, _kn); placeSeg(l.sh, _kn, _ft);
+    const t = T['t' + s]; l.foot.quaternion.setFromEuler(_pe.set(t[0], t[1] * sx, 0));
+    l.foot.position.copy(_ft).add(_off.set(0, -0.03, 0.06).applyQuaternion(l.foot.quaternion));
+  }
+  if (r.skin) { r.grip[0] = damp(r.grip[0], T.grip[0], 9, dt); r.grip[1] = damp(r.grip[1], T.grip[1], 9, dt); }
+  swingHair(r, dt);
+}
+// the ponytail lags behind the head: a damped pendulum pushed by the head's own movement and by the wind of riding
+const _hw = new V3(), _hv = new V3(), _hq = new THREE.Quaternion();
+function swingHair(r, dt) {
+  const H = r.hair; if (!r.skin || dt <= 0) return;
+  _hw.copy(r.headG.position).applyMatrix4(r.group.matrixWorld);
+  const moved = H.at ? _hv.subVectors(_hw, H.at).length() : 1e9;
+  (H.at ??= new V3()).copy(_hw);
+  if (moved > 30 * dt + 0.2) { H.v.set(0, 0, 0); return; }                       // put somewhere else, not moved
+  _hv.divideScalar(dt); r.group.getWorldQuaternion(_hq).invert(); _hv.applyQuaternion(_hq);
+  const ax = clamp((_hv.x - H.v.x) / dt, -40, 40), ay = clamp((_hv.y - H.v.y) / dt, -40, 40), az = clamp((_hv.z - H.v.z) / dt, -40, 40);
+  H.v.lerp(_hv, Math.min(1, dt * 30));
+  const h = Math.min(dt, 1 / 30), wind = clamp(_hv.z, -2, 11) * 0.055 - clamp(_hv.y, -3, 3) * 0.1;
+  H.wx += (90 * (wind - H.x) - 6.5 * H.wx + az * 0.9 - ay * H.x * 1.5 - ay * 0.25) * h; H.x = clamp(H.x + H.wx * h, -0.12, 1.1);
+  H.wz += (90 * (-_hv.x * 0.05 - H.z) - 6.5 * H.wz - ax * 0.9) * h; H.z = clamp(H.z + H.wz * h, -0.7, 0.7);
+}
+// small slow changes that never quite repeat: where someone at rest looks, how they shift their weight (-1..1)
+const drift = (t, a) => Math.sin(t * 0.37 + a) * 0.6 + Math.sin(t * 0.83 + a * 2.7) * 0.4;
+
+// in the saddle
+function aimRiding(P, R, s, g, dt, T) {
+  const r = P, c = P.cfg, { ww, wt, wg, ph, jW, J } = g, rs = c.rs, t = r.clock += dt;
+  const go = clamp(Math.abs(s.speed) / 4, 0, 1), still = 1 - clamp(Math.abs(s.speed), 0, 1);
+  // what the horse's back is doing: bounce (rider units) and pitch
+  const up = (R.body.position.y - R.lift) / rs, pitch = R.body.rotation.x;
+  r.upAvg = damp(r.upAvg, up, 3, dt); const bounce = clamp(up - r.upAvg, -0.12, 0.12) * (1 - jW);
+  let lean = 0.05 + wt * 0.2 + wg * 0.47, rise = wg * 0.1, release = 0, fold = 0;
   if (g.rw) { lean += 0.25 * g.rw; release = 0.6 * g.rw; }
   if (J) {
-    if (J.state === 'prep') { lean += 0.35 * jW; rise += 0.05 * jW; }
-    else if (J.state === 'air') { lean = lerp(lean, 0.95, jW); rise = lerp(rise, 0.16, jW); release = 1; }
-    else { lean = lerp(lean, 0.25, jW); rise *= 1 - jW * 0.5; release = jW * 0.5; }
+    if (J.state === 'prep') { lean += 0.3 * jW; rise += 0.04 * jW; }
+    else if (J.state === 'air') { lean = lerp(lean, 0.92, jW); rise = lerp(rise, 0.16, jW); release = 1; fold = jW; }
+    else { lean = lerp(lean, 0.22, jW); rise *= 1 - jW * 0.5; release = jW * 0.5; }
   }
-  if (s.stun > 0) { const u = Math.sin(Math.PI * (1 - s.stun / 1.1)); lean += 0.5 * u; }
-  lean -= R.body.rotation.x * 0.8;                      // stay balanced over the horse when it pitches
-  r.lean = damp(r.lean, lean, 10, dt); r.rise = damp(r.rise, rise, 14, dt); r.release = damp(r.release, release, 6, dt);
-  const roll = -s.turn * 0.12 * clamp(Math.abs(s.speed) / 4, 0, 1) + Math.sin(TAU * ph) * 0.03 * ww;
-
-  _p0.set(0, 0.03 + r.rise, -0.02 - r.rise * 0.5);
-  _u.set(-Math.sin(roll), Math.cos(r.lean) * Math.cos(roll), Math.sin(r.lean)).normalize();
-  const side = _sh.set(Math.cos(roll), Math.sin(roll), 0);
-  r.pelvis.position.copy(_p0).y += 0.02; r.pelvis.rotation.set(r.lean * 0.5, 0, roll);
-  placeSeg(r.torso, _w1.copy(_p0).addScaledVector(_u, 0.06), _w2.copy(_p0).addScaledVector(_u, 0.38));
-  const neckBase = _w1.copy(_p0).addScaledVector(_u, 0.47);
-  _hd.copy(neckBase).add(_w2.set(0, Math.cos(r.lean * 0.4) * 0.11, Math.sin(r.lean * 0.4) * 0.11 + 0.025));
-  placeSeg(r.neckM, neckBase, _w2.copy(neckBase).lerp(_hd, 0.6));
-  r.headG.position.copy(_hd); r.headG.rotation.set(r.lean * 0.3 - 0.08, 0, roll * 0.5);
+  if (s.stun > 0) lean += 0.5 * Math.sin(Math.PI * (1 - s.stun / 1.1));
+  lean -= pitch * 0.8;                                  // stay balanced over the horse when it pitches
+  r.lean = damp(r.lean, lean, 9, dt); r.rise = damp(r.rise, rise, 10, dt); r.release = damp(r.release, release, 6, dt); r.fold = damp(r.fold, fold, 7, dt);
+  // rising trot: up with one diagonal pair of legs, down with the other, so once (not twice) per stride
+  const post = wt * (1 - jW) * (0.5 - 0.5 * Math.cos(TAU * (ph - 0.2)));
+  // hips and knees soak up the bounce, all the more out of the saddle; sitting, the small of the back does
+  const soak = clamp(wg * 0.75 + wt * 0.45 + post * 0.35 + jW, 0, 0.8), hip = Math.max(0, r.rise + post * 0.12 - bounce * soak);
+  const w1 = Math.sin(TAU * ph) * ww, w2 = Math.sin(TAU * 2 * (ph - 0.1)) * ww, roll = -s.turn * 0.1 * go;
+  T.p.set(0.012 * w1, 0.03 + hip, -0.02 - r.rise * 0.5 - r.fold * 0.05 + post * 0.045 + 0.012 * w2 - wg * bounce * 0.3);
+  const L = r.lean + post * 0.1;
+  T.pelvis[0] = L * 0.5 - 0.05 * w2 + still * 0.01 * Math.sin(t * 1.5); T.pelvis[1] = 0.05 * Math.cos(TAU * ph) * ww + s.turn * 0.05; T.pelvis[2] = roll + 0.05 * w1 + 0.03 * wg * Math.sin(TAU * ph);
+  T.torso[0] = L + 0.025 * w2 - bounce * 0.5; T.torso[1] = s.turn * 0.1; T.torso[2] = roll - 0.01 * w1;
+  T.chest[0] = L * (1 - 0.12 * r.fold) + 0.03 - 0.02 * w2 - bounce * (1 - soak) * 1.4 + still * 0.012 * Math.sin(t * 1.5); T.chest[1] = s.turn * 0.18 - T.pelvis[1] * 0.4; T.chest[2] = roll * 0.7 - 0.025 * w1;
+  // eyes level and up, looking into the turn; standing still, they look around a little
+  const look = drift(t, 1.3) * still;
+  r.gaze = damp(r.gaze, s.turn * 0.42 + look * 0.35, 4, dt);
+  T.head[0] = clamp(-pitch * 0.75, -0.5, 0.75) + 0.02 + L * 0.06 + 0.05 * still * drift(t * 1.2, 4); T.head[1] = r.gaze; T.head[2] = -s.lean * 0.6 + roll * 0.25;
+  // hands: quiet, and following the nod of the horse's head along the reins. Turning, the inside hand opens a little
+  const nk = R.neck.rotation.x; r.nkAvg = damp(r.nkAvg, nk, 4, dt); const nod = clamp(nk - r.nkAvg, -0.25, 0.25) * 0.22;
   for (const sx of [1, -1]) {
-    const l = r.limbs[sx];
-    const sh = _w1.copy(_p0).addScaledVector(_u, 0.41).addScaledVector(side, 0.17 * sx);
-    _hand.set(sx * c.handBase.x, c.handBase.y - r.release * 0.08, c.handBase.z + r.release * 0.2);
-    _pole.set(sx * 0.5, -1, -0.6);
-    ik2(sh, _hand, r.L_UA, r.L_FA, _pole, _el);
-    placeSeg(l.ua, sh, _el); placeSeg(l.fa, _el, _hand); l.hand.position.copy(_hand);
-    _hip.copy(_p0).add(_w2.set(sx * 0.1, -0.01, 0.03));
-    _ft.set(sx * c.footX, -0.63, 0.1);
-    _pole.set(sx * (c.kneeX - 0.1) * 3, 0.1, 1);
-    ik2(_hip, _ft, r.L_TH, r.L_SH, _pole, _kn);
-    placeSeg(l.th, _hip, _kn); placeSeg(l.sh, _kn, _ft);
-    l.foot.position.copy(_ft).add(_w2.set(0, -0.03, 0.06)); l.foot.rotation.set(0, 0, 0);
+    const k = sx > 0 ? 'L' : 'R', inside = Math.max(0, s.turn * sx);
+    T['h' + k].set(sx * (c.handBase.x + 0.05 * inside), c.handBase.y - r.release * 0.06 + 0.015 * inside - 0.25 * bounce, c.handBase.z + r.release * 0.18 + wg * 0.14 + nod - 0.03 * inside);
+    T['e' + k].set(sx * 0.35, -1, -0.7);
+    // heels down, and deeper as the ankles take the weight
+    T['f' + k].set(sx * c.footX, -0.63, 0.08 - 0.03 * r.rise / 0.1 * (1 - r.fold) + 0.012 * w1 * sx); T['k' + k].set(sx * (c.kneeX - 0.1) * 3, 0.1, 1);
+    T['t' + k][0] = -0.17 - 0.1 * post - 0.8 * Math.max(0, -bounce); T['t' + k][1] = 0.16;
   }
+  T.grip[0] = T.grip[1] = 1;
+  // something long held in the right hand (the lance: js/features/joust.js keeps saying where)
+  if (r.hold?.n > 0) { r.hold.n--; T.hR.copy(r.hold.at); T.eR.set(-0.8, -0.5, -0.8); }
+  return T;
 }
+function poseRiding(P, R, s, g, dt) { solvePose(P, aimRiding(P, R, s, g, dt, P.aims), dt); }
 
-// standing or walking. hold = the horse whose reins the near hand holds (or null to walk freely)
-function poseStanding(P, speed, dt, hold) {
-  const r = P, vr = Math.abs(speed) / r.size, dir = Math.sign(speed) || 1;   // speed in person units
-  const moving = clamp(vr / 0.4, 0, 1);
-  const f = 0.8 + 0.45 * Math.min(vr, 4);                                     // stride cycles per second
-  r.walk = (((r.walk + dir * f * dt * moving) % 1) + 1) % 1;
-  const L = clamp(vr * 0.5 / f, 0, 1.1) * moving;                              // how far each foot travels
-  const run = clamp((vr - 2.2) / 1.5, 0, 1);
-  r.lean = damp(r.lean, 0.04 + 0.16 * run, 6, dt);
-  _p0.set(0, 0.93 - 0.03 * Math.abs(Math.sin(TAU * r.walk)) * moving - 0.06 * run, 0);
-  _u.set(0, Math.cos(r.lean), Math.sin(r.lean));
-  const side = _sh.set(1, 0, 0);
-  r.pelvis.position.copy(_p0).y += 0.02; r.pelvis.rotation.set(0, 0.08 * Math.sin(TAU * r.walk) * moving, 0);
-  placeSeg(r.torso, _w1.copy(_p0).addScaledVector(_u, 0.06), _w2.copy(_p0).addScaledVector(_u, 0.38));
-  const neckBase = _w1.copy(_p0).addScaledVector(_u, 0.47);
-  _hd.copy(neckBase).add(_w2.set(0, 0.11, 0.02));
-  placeSeg(r.neckM, neckBase, _w2.copy(neckBase).lerp(_hd, 0.6));
-  r.headG.position.copy(_hd); r.headG.rotation.set(-0.05, hold ? -0.3 * (1 - moving * 0.6) : 0, 0);   // keeps an eye on the horse
+// one foot's path through a stride, at u = how far through (0: the heel lands). Rolls from heel to toe while it carries the
+// body, then swings through. d: the share of the stride it spends on the ground, len: how far it travels there.
+const _fs = [0, 0, 0], _f0 = [0, 0, 0], _f1 = [0, 0, 0];
+function footStance(k, d, len, A, run, out) {
+  const heel = A * lerp(0.36, 0.1, run) * (1 - smooth(clamp(k / 0.22, 0, 1))), toe = A * lerp(0.72, 0.95, run) * smooth(clamp((k - 0.45) / 0.55, 0, 1));
+  let z = len * (0.5 - k), y = 0.08;
+  if (heel > 0) { z += -0.05 + 0.05 * Math.cos(heel) - 0.08 * Math.sin(heel); y = 0.05 * Math.sin(heel) + 0.08 * Math.cos(heel); }
+  if (toe > 0) { z += 0.11 - 0.11 * Math.cos(toe) + 0.08 * Math.sin(toe); y = 0.11 * Math.sin(toe) + 0.08 * Math.cos(toe); }
+  out[0] = z; out[1] = y; out[2] = toe - heel; return out;
+}
+function footPath(u, d, len, A, mv, run, out) {
+  if (u < d) return footStance(u / d, d, len, A, run, out);
+  const k = (u - d) / (1 - d), a = footStance(1, d, len, A, run, _f1), b = footStance(0, d, len, A, run, _f0);
+  const k2 = k * k, k3 = k2 * k, back = -len * (1 - d) / d;                       // (it lands moving back at the speed of the ground)
+  out[0] = (2 * k3 - 3 * k2 + 1) * a[0] + (k3 - 2 * k2 + k) * back * 0.35 + (3 * k2 - 2 * k3) * b[0] + (k3 - k2) * back * 0.6;
+  const arc = Math.sin(Math.PI * Math.pow(k, 0.8));
+  out[1] = lerp(a[1], b[1], smooth(k)) + arc * mv * lerp(0.05, 0.24, run);
+  out[2] = lerp(a[2], b[2], smooth(Math.min(1, k * 1.15))) + run * 0.5 * A * Math.sin(Math.PI * k) * (1 - k);
+  return out;
+}
+// on foot. hold = the horse whose reins the near hand holds (or null to walk freely)
+function aimStanding(P, speed, dt, hold, T) {
+  const r = P, t = r.clock += dt, vr = Math.abs(speed) / r.size, dir = Math.sign(speed) || 1;   // speed in person units
+  const turn = hold ? 0 : P.turn || 0, pace = Math.max(vr, Math.abs(turn) * 0.45);               // turning on the spot takes small steps
+  r.mv = damp(r.mv, clamp(pace / 0.45, 0, 1), 12, dt); const mv = r.mv, rest = 1 - mv;
+  const run = smooth(clamp((vr - 2.1) / 1.3, 0, 1));
+  const f = lerp(0.62 + 0.38 * vr, 1.12 + 0.12 * vr, run), d = lerp(0.6, 0.36, run);               // strides a second; share of one a foot is down
+  const len = Math.min(vr * d / f, 1), A = clamp(len / 0.5, 0, 1);
+  r.walk = (((r.walk + dir * f * dt * (pace > 0.02 ? 1 : 0)) % 1) + 1) % 1;
+  const ph = r.walk, c1 = Math.cos(TAU * ph), side = Math.sin(TAU * (ph - d / 2 + 0.25)) * mv;      // side: +1 when the left foot carries
+  // hips: highest over a straight leg and lowest with both feet down (walking), the other way round when running
+  const low = Math.min(0.927, 0.095 + Math.sqrt(0.85 * 0.85 - len * len / 4)), walkY = (0.927 + low) / 2 - (0.927 - low) / 2 * Math.cos(2 * TAU * (ph - (d - 0.5) / 2));
+  const runY = 0.872 - 0.035 * Math.cos(2 * TAU * (ph - d / 2));
+  const sway = drift(t, 0.5) * rest;
+  T.p.set(0.02 * side * (1 - 0.5 * run) + 0.022 * sway, lerp(walkY, runY, run) + 0.02 - 0.004 * Math.abs(sway), -0.01 * mv);
+  const push = clamp((speed - r.was) / Math.max(dt, 1e-3), -6, 6); r.was = speed; r.push = damp(r.push, push, 6, dt);
+  r.lean = damp(r.lean, dir * (0.05 * mv + 0.12 * run) + 0.012 * r.push, 6, dt);
+  r.gaze = damp(r.gaze, hold ? -0.3 * rest - 0.12 + 0.2 * drift(t, 2) * rest : turn * 0.4 + 0.4 * drift(t, 2) * rest, 4, dt);       // keeps an eye on the horse
+  const yaw = -0.13 * c1 * A, bank = -turn * 0.07 * clamp(vr / 2, 0, 1), breath = Math.sin(t * lerp(1.5, 3.5, run));
+  T.pelvis[0] = r.lean * 0.6; T.pelvis[1] = yaw; T.pelvis[2] = 0.05 * side + bank - 0.03 * sway;
+  T.torso[0] = r.lean; T.torso[1] = yaw * 0.3; T.torso[2] = bank - 0.015 * side + 0.012 * sway;
+  T.chest[0] = r.lean * 1.05 + 0.02 + 0.01 * breath; T.chest[1] = -yaw * lerp(0.8, 1.3, run) + turn * 0.1; T.chest[2] = bank - 0.02 * side + 0.025 * sway;
+  T.head[0] = 0.02 + r.lean * 0.15 + 0.06 * rest * drift(t * 1.1, 5); T.head[1] = r.gaze; T.head[2] = bank * 0.3;
   if (hold) {
     hold.root.updateMatrixWorld(true); r.group.updateMatrixWorld(true);
     hold.tack.bits[0].getWorldPosition(_w1); hold.tack.bits[1].getWorldPosition(_w2); _wc.addVectors(_w1, _w2).multiplyScalar(0.5);
     r.group.worldToLocal(_wc);
   }
   for (const sx of [1, -1]) {
-    const l = r.limbs[sx];
-    const sh = _w1.copy(_p0).addScaledVector(_u, 0.41).addScaledVector(side, 0.17 * sx);
-    const swing = Math.sin(TAU * r.walk + (sx > 0 ? 0 : Math.PI)) * moving * (0.6 + run);
-    if (hold && sx < 0) _hand.copy(_wc).add(_w2.set(0.16, -0.12, -0.22));
-    else _hand.copy(sh).add(_w2.set(sx * 0.05, -0.52, 0.04 - 0.16 * swing));
-    _pole.set(sx * 0.4, -1, -0.5);
-    ik2(sh, _hand, r.L_UA, r.L_FA, _pole, _el);
-    placeSeg(l.ua, sh, _el); placeSeg(l.fa, _el, _hand); l.hand.position.copy(_hand);
-    const p = (r.walk + (sx > 0 ? 0 : 0.5)) % 1;
-    let fz, fy;
-    if (p < 0.5) { fz = (0.5 - p * 2) * L * 0.5; fy = 0; }
-    else { const u = (p - 0.5) * 2; fz = (-0.5 + smooth(u)) * L; fy = Math.sin(Math.PI * u) * (0.1 + 0.1 * run) * moving; }
-    _hip.copy(_p0).add(_w2.set(sx * 0.1, -0.02, 0));
-    _ft.set(sx * 0.11, 0.08 + fy, fz * dir);
-    _pole.set(0, 0, 1);
-    ik2(_hip, _ft, r.L_TH, r.L_SH, _pole, _kn);
-    placeSeg(l.th, _hip, _kn); placeSeg(l.sh, _kn, _ft);
-    l.foot.position.copy(_ft).add(_w2.set(0, -0.03, 0.06)); l.foot.rotation.set(fy * 2, 0, 0);
+    const k = sx > 0 ? 'L' : 'R', h = T['h' + k], e = T['e' + k];
+    // arms hang and swing from the shoulder against the legs, the elbow closing as the hand comes forward
+    const sw = -sx * c1 * A, th = 0.05 + sw * lerp(0.34, 0.5, run) + 0.02 * rest * drift(t, sx), el = lerp(0.24 + 0.16 * sw, 1.35 + 0.08 * sw, run), out = lerp(0.14, 0.2, run), inn = lerp(0.06, -0.28, run);
+    _w1.set(sx * (0.17 + 0.28 * out), 1.37 - 0.28 * Math.cos(th), 0.28 * Math.sin(th) - 0.012);
+    h.set(_w1.x + sx * 0.26 * inn, _w1.y - 0.26 * Math.cos(th + el), _w1.z + 0.26 * Math.sin(th + el));
+    e.set(_w1.x - sx * 0.17, _w1.y - 1.37, _w1.z + 0.012);
+    h.y += T.p.y - 0.947; h.x += T.p.x; h.addScaledVector(_off.set(0, 0, 1), Math.sin(r.lean) * 0.41);
+    T.grip[sx > 0 ? 0 : 1] = 0.5 * run;
+    if (hold && sx < 0) {
+      // the leading hand: in front of the shoulder, elbow bent, giving a little with the horse's head
+      h.set(-0.27, 1.08, 0.33); _off.copy(_wc).sub(h); h.addScaledVector(_off, Math.min(0.3, 0.16 / (_off.length() || 1)));
+      h.y += T.p.y - 0.947; e.set(-0.5, -1, -0.5); T.grip[1] = 1;
+    }
+    const o = footPath((ph + (sx > 0 ? 0 : 0.5)) % 1, d, len, A, mv, run, _fs);
+    T['f' + k].set(sx * lerp(0.115, lerp(0.085, 0.06, run), A), o[1], o[0] + (sx > 0 ? 0.025 : -0.02) * rest); T['k' + k].set(sx * 0.12, 0, 1);
+    T['t' + k][0] = o[2]; T['t' + k][1] = lerp(0.24, 0.1, A);
   }
+  return T;
+}
+function poseStanding(P, speed, dt, hold) { solvePose(P, aimStanding(P, speed, dt, hold, P.aims), dt); }
+
+// getting off, as u goes 0..1 (and getting on, as it goes back): lean on the horse's neck, swing the right leg back over its
+// quarters, slide down its side facing the saddle, land on bent knees, straighten up. `o` is the seat seen from the spot on the
+// ground, in person units; the aims at either end are those of riding and standing, so nothing jumps.
+const along = (u, keys, out) => {                  // a smooth path through [when, x, y, z]
+  let i = 0; while (i < keys.length - 2 && u > keys[i + 1][0]) i++;
+  const a = keys[i], b = keys[i + 1], p = keys[Math.max(0, i - 1)], n = keys[Math.min(keys.length - 1, i + 2)], w = b[0] - a[0], k = clamp((u - a[0]) / w, 0, 1), k2 = k * k, k3 = k2 * k;
+  for (let j = 1; j < a.length; j++) {
+    const ma = i === 0 ? 0 : (b[j] - p[j]) / (b[0] - p[0]) * w, mb = i >= keys.length - 2 ? 0 : (n[j] - a[j]) / (n[0] - a[0]) * w;
+    out[j - 1] = (2 * k3 - 3 * k2 + 1) * a[j] + (k3 - 2 * k2 + k) * ma + (3 * k2 - 2 * k3) * b[j] + (k3 - k2) * mb;
+  }
+  return out;
+};
+const _al = [0, 0, 0], MOUNT_T = 1.7;
+function poseMounting(P, R, s, g, dt, u, o) {
+  const A = aimRiding(P, R, s, g, dt, P.aims), B = aimStanding(P, 0, 0, R, P.aims2), x = o.x, y = o.y, z = o.z, v = (n, a) => A[n].set(a[0], a[1], a[2]);
+  for (const n of ['p', 'hL', 'hR', 'fL', 'fR']) A[n].add(o);
+  const k = (n) => [A[n].x, A[n].y, A[n].z], e = (n) => [B[n].x, B[n].y, B[n].z], mid = Math.max(0.98, y * 0.62 + 0.3);
+  const p = along(u, [[0, ...k('p')], [0.24, x + 0.03, y + 0.17, z + 0.04], [0.48, x * 0.5, y + 0.1, z * 0.75], [0.66, x * 0.12, mid, z * 0.3], [0.78, 0, 0.84, 0], [1, ...e('p')]], []);
+  const fR = along(u, [[0, ...k('fR')], [0.14, x - 0.42, y - 0.42, z - 0.35], [0.29, x - 0.1, y + 0.16, z - 0.8], [0.42, x * 0.5, y - 0.02, z - 0.76], [0.52, x * 0.36, y - 0.3, z - 0.5], [0.62, -0.08, Math.max(0.2, mid - 0.82), z * 0.3 - 0.05], [0.74, e('fR')[0], 0.08, -0.02], [1, ...e('fR')]], []);
+  const fL = along(u, [[0, ...k('fL')], [0.46, ...k('fL')], [0.64, 0.1, Math.max(0.14, mid - 0.86), z * 0.2], [0.74, e('fL')[0], 0.08, 0.02], [1, ...e('fL')]], []);
+  const hL = along(u, [[0, ...k('hL')], [0.16, x + 0.08, y + 0.14, z + 0.42], [0.5, x + 0.12, y + 0.14, z + 0.38], [0.68, x * 0.6, Math.min(y + 0.05, 1.45), z + 0.5], [0.84, 0.1, 1.05, 0.25], [1, ...e('hL')]], []);
+  const hR = along(u, [[0, ...k('hR')], [0.16, x - 0.05, y + 0.12, z + 0.34], [0.5, x + 0.06, y + 0.12, z + 0.2], [0.68, x * 0.62, Math.min(y + 0.05, 1.45), z + 0.3], [0.84, -0.26, 1.1, 0.3], [1, ...e('hR')]], []);
+  v('p', p); v('fR', fR); v('fL', fL); v('hL', hL); v('hR', hR);
+  // bend at the hips going over, turn to face the saddle on the way down, then away
+  const tilt = along(u, [[0, 0], [0.26, 0.62], [0.5, 0.5], [0.72, 0.16], [0.82, 0.22], [1, 0]], _al)[0], face = along(u, [[0, 0], [0.24, -0.1], [0.5, -0.75], [0.7, -0.95], [0.82, -0.6], [1, 0]], _al)[0], w = smooth(u);
+  for (const n of ['pelvis', 'torso', 'chest', 'head', 'tL', 'tR', 'grip']) for (let i = 0; i < 3; i++) A[n][i] = lerp(A[n][i], B[n][i], w);
+  A.pelvis[0] += tilt * 0.6; A.torso[0] += tilt; A.chest[0] += tilt * 1.05; A.head[0] += tilt * 0.35;
+  A.pelvis[1] += face; A.torso[1] += face * 0.95; A.chest[1] += face * 0.85; A.head[1] += face * 0.6;
+  for (const n of ['eL', 'eR', 'kL', 'kR']) A[n].lerp(B[n], w);
+  const fc = Math.sin(face), cs = Math.cos(face), bend = Math.sin(Math.PI * clamp((u - 0.12) / 0.7, 0, 1));
+  for (const n of ['kL', 'kR']) { A[n].x += fc * bend * 0.8; A[n].z = lerp(A[n].z, cs, bend); }
+  A.tL[0] += 0.35 * Math.sin(Math.PI * clamp((u - 0.5) / 0.25, 0, 1)); A.tR[0] += 0.5 * Math.sin(Math.PI * clamp((u - 0.1) / 0.62, 0, 1)); A.tL[1] = lerp(A.tL[1], face, bend * 0.6); A.tR[1] = lerp(A.tR[1], -face, bend * 0.6);
+  return A;
 }
 
 // where the person stands when leading: by the horse's left shoulder, on the ground (horse-root units)
@@ -3668,15 +3824,19 @@ function updateTack(R, s, g, dt, time) {
     if (P.mode === 'ride') poseRiding(P, R, s, g, dt);
     else if (P.mode === 'lead') { P.group.position.copy(leadSpot(R, P.size, _spot)); poseStanding(P, s.speed, dt, R); }
     else if (P.mode === 'toLead' || P.mode === 'toRide') {
-      // getting off or on: hop between the saddle and the ground
-      P.tr = Math.min(1, P.tr + dt / 0.9);
+      // getting off or on, by the left side (see poseMounting)
+      P.tr = Math.min(1, P.tr + dt / MOUNT_T);
       leadSpot(R, P.size, _spot);
       R.body.updateMatrixWorld(true);
       _seat.copy(t.seatPos); R.body.localToWorld(_seat); R.root.worldToLocal(_seat);
-      const off = P.mode === 'toLead', u = smooth(P.tr);
-      const a = off ? _seat : _spot, b = off ? _spot : _seat;
-      P.group.position.lerpVectors(a, b, u).y += Math.sin(Math.PI * P.tr) * 0.35 * P.size / R.B.S;
-      if (off ? P.tr < 0.45 : P.tr > 0.55) poseRiding(P, R, s, g, dt); else poseStanding(P, 0, dt, R);
+      const off = P.mode === 'toLead', rs = P.cfg.rs, u = off ? P.tr : 1 - P.tr;
+      // the group itself goes along, from seat to ground, for whatever follows the person around; the pose is worked out from the ground
+      P.group.position.copy(_spot); P.group.quaternion.identity();
+      _seat.sub(_spot).divideScalar(rs);
+      const T = poseMounting(P, R, s, g, dt, u, _seat);
+      const k = 1 - smooth(u); P.group.position.addScaledVector(_seat, k * rs);
+      for (const n of ['p', 'hL', 'hR', 'fL', 'fR']) T[n].addScaledVector(_seat, -k);
+      solvePose(P, T, dt);
       if (P.tr >= 1) { if (off) P.mode = 'lead'; else seatPerson(P, R); onModeChanged(); }
     }
   }
@@ -3699,7 +3859,7 @@ function updateTack(R, s, g, dt, time) {
     if (t.halter) { const on = k === 0 && held; for (const m of t.reins[k]) m.visible = on; if (!on) continue; }
     else if (!t.reins[k][0].visible) for (const m of t.reins[k]) m.visible = true;
     t.bits[k].getWorldPosition(_w1);
-    if (held) P.limbs[P.mode === 'ride' ? (k === 0 ? 1 : -1) : -1].hand.getWorldPosition(_w2);
+    if (held) P.limbs[P.mode === 'ride' ? (k === 0 || P.hold?.n > 0 ? 1 : -1) : -1].hand.getWorldPosition(_w2);
     else { _w2.copy(t.restBody); _w2.x = (k === 0 ? 1 : -1) * 0.06; R.body.localToWorld(_w2); }
     const dist = _w1.distanceTo(_w2);
     _wc.addVectors(_w1, _w2).multiplyScalar(0.5); _wc.y -= dist * (held ? 0.07 + 0.05 * (1 - P.release) : 0.12);

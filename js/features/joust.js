@@ -325,6 +325,9 @@ body.touch #su-joust { top: auto; bottom: 236px; }
     d.set((fx * Math.cos(th) + lx * Math.sin(th)) * c, Math.sin(ph), (fz * Math.cos(th) + lz * Math.sin(th)) * c);
     _w.set(fx * 0.17, 0.985, fz * 0.17); d.lerpVectors(_w, d, a).normalize();
     lance.g.position.copy(pv); lance.g.lookAt(_w.copy(pv).add(d));
+    // the right hand holds it: low beside the hip while it stands upright, in front of the armpit once it is lowered
+    const h = P.hold ??= { at: new V3(), n: 0 };
+    P.group.worldToLocal(h.at.copy(pv).addScaledVector(d, lerp(-0.26, 0.24, a) * sz)); h.n = 3;
   }
   function breakMine(vx, vz) { myLance.front.visible = false; burst(_w.copy(pivot).addScaledVector(dir, 2.2), vx, vz, 8); crack(true); }
 
