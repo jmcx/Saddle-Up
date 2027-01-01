@@ -1,7 +1,7 @@
 # Builds the game's rider from a Microsoft Rocketbox child avatar (MIT licence):
 #   blender -b -P tools/build_rider.py -- <avatar.fbx> <texture prefix, e.g. .../cf001> <out dir, e.g. assets/rider>
 # Writes rider.glb (the body, skinned to 14 simple bones that the game drives: pelvis, torso, neck, head and, each side,
-# upper arm, forearm, hand, thigh, shin, foot) and the textures the game wants:
+# upper arm, forearm, hand, thigh, shin, foot; two shapes close the hands) and the textures the game wants:
 #   body_detail.jpg   the clothes' folds and seams in grey (the game colours them: jacket, breeches, boots, gloves)
 #   body_nor.jpg      the clothes' normal map
 #   head_blonde.jpg, head_brown.jpg   the face with fair or brown hair
@@ -61,6 +61,36 @@ for co, n in cuffs:
 bmesh.ops.triangulate(bm, faces=bm.faces[:])
 bm.to_mesh(me); bm.free()
 
+# the fingers: the avatar's hands are flat and spread. At rest they hang half curled; two shapes (gripL, gripR) close each hand
+# into a fist round a rein. Worked out with the avatar's own finger bones and weights, before those are folded away
+from mathutils import Matrix
+from math import radians
+def curl(s_, bends, thumb):                      # the matrix of each finger bone of one hand, with its joints bent by these degrees
+    a = (J[s_ + ' Finger4'] - J[s_ + ' Finger1']).normalized(); inward = Vector((-1 if s_ == 'L' else 1, 0, 0))
+    h = (J[s_ + ' Finger2'] - J[s_ + ' Hand']).normalized()
+    toward = lambda ax, v: ax if ax.cross(v).dot(inward) > 0 else -ax             # the way round that brings v into the palm
+    ax, tx, out_ = toward(a, h), toward(h, J[s_ + ' Finger02'] - J[s_ + ' Finger0']), {}
+    for f in range(5):
+        M = Matrix.Identity(4)
+        for k, j in enumerate(['', '1', '2']):
+            n = f'{s_} Finger{f}{j}'; c = J[n]
+            R = Matrix.Rotation(radians(bends[k] if f else thumb[k]), 4, ax)
+            if f == 0 and k == 0: R = Matrix.Rotation(radians(thumb[3]), 4, tx) @ R
+            M = M @ Matrix.Translation(c) @ R @ Matrix.Translation(-c); out_[n] = M.copy()
+    return out_
+gname = {g.index: g.name.replace('Bip02 ', '') for g in mesh.vertex_groups}
+def posed(mats):
+    r = []
+    for v in me.vertices:
+        t = sum(g.weight for g in v.groups) or 1; p = Vector((0, 0, 0))
+        for g in v.groups: m = mats.get(gname[g.group]); p += (m @ v.co if m else v.co) * (g.weight / t)
+        r.append(p)
+    return r
+REST, GRIP = ((16, 24, 18), (4, 10, 8, 8)), ((62, 82, 50), (12, 24, 22, 34))
+SHAPES = {'Basis': posed({**curl('L', *REST), **curl('R', *REST)}),
+          'gripL': posed({**curl('L', *GRIP), **curl('R', *REST)}), 'gripR': posed({**curl('L', *REST), **curl('R', *GRIP)})}
+for v, p in zip(me.vertices, SHAPES['Basis']): v.co = p
+
 # fold the weights
 old = {g.index: g.name.replace('Bip02 ', '') for g in mesh.vertex_groups}
 owner = {a: g for g, names in FOLD.items() for a in names}
@@ -88,6 +118,10 @@ for p in me.polygons:
     c = Vector(p.center)
     if c.z < BOOT_Z or any((c - co).dot(n) > 0 and (c - co).length < 0.2 for co, n in cuffs): p.material_index = leather_i
 
+for n, pts in SHAPES.items():
+    k = mesh.shape_key_add(name=n, from_mix=False)
+    for d, p in zip(k.data, pts): d.co = p
+
 # the 14 bones, each a short stub at its joint
 ad = bpy.data.armatures.new('rider'); ao = bpy.data.objects.new('rider', ad); bpy.context.scene.collection.objects.link(ao)
 bpy.context.view_layer.objects.active = ao; bpy.ops.object.mode_set(mode='EDIT')
@@ -98,7 +132,7 @@ mesh.parent = ao; mod = mesh.modifiers.new('arm', 'ARMATURE'); mod.object = ao
 for o in list(bpy.data.objects):
     if o not in (mesh, ao): bpy.data.objects.remove(o)
 bpy.ops.export_scene.gltf(filepath=os.path.join(out, 'rider.glb'), export_format='GLB', export_materials='EXPORT', export_image_format='NONE',
-                          export_skins=True, export_all_influences=False, export_def_bones=False, export_animations=False, export_yup=True, export_tangents=False)
+                          export_skins=True, export_all_influences=False, export_def_bones=False, export_animations=False, export_morph=True, export_morph_normal=False, export_yup=True, export_tangents=False)
 print('RIDER triangles', sum(len(p.vertices) - 2 for p in me.polygons))
 
 # ---- textures
