@@ -248,7 +248,7 @@ gfx.setPixelRatio = (pr) => { pendingPR = pr; };
 gfx.passes = post;
 function drawFrame() {
   if (pendingPR && Math.abs(pendingPR - renderer.getPixelRatio()) > 0.001) { renderer.setPixelRatio(pendingPR); post?.composer.setPixelRatio(pendingPR); }
-  pendingPR = 0; grass.material.uniforms.uPx.value = renderer.domElement.height * 0.5;
+  pendingPR = 0; grass.userData.u.uPx.value = renderer.domElement.height * 0.5;
   if (post && gfx.post) post.composer.render(); else renderer.render(scene, camera);
 }
 
@@ -580,6 +580,21 @@ const TERRAIN_GLSL = (() => {
   return s;
 })();
 
+// the colour of the turf: broad patches of lusher and drier grass over the scanned picture. Shared by the ground and the blades
+const ovalQ = (p, C) => `length((${p} - vec2(${C.cx.toFixed(3)}, ${C.cz.toFixed(3)})) / vec2(${C.rx.toFixed(3)}, ${C.rz.toFixed(3)}))`;
+const TURF_GLSL = `
+    float tHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+    float tNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(tHash(i), tHash(i + vec2(1, 0)), f.x), mix(tHash(i + vec2(0, 1)), tHash(i + vec2(1, 1)), f.x), f.y); }
+    vec3 turfTint(vec2 p) { float a = tNoise(p * 0.028) * 0.6 + tNoise(p * 0.11 + 5.0) * 0.4, b = tNoise(p * 0.45 + 17.0); return mix(vec3(0.42, 0.62, 0.5), vec3(0.86, 0.84, 0.7), smoothstep(0.3, 0.8, a)) * (0.88 + 0.24 * b); }
+    vec3 turfMean(vec2 p) { return vec3(0.128, 0.163, 0.036) * turfTint(p); }
+    // 1 on the sandy tracks round the two arenas, with a ragged edge; grow: how much further out (m)
+    float ovalTrack(vec2 p, float grow) {
+      float d = 99.0; vec2 k, r; float q;
+      ${[COURSE, PONY_ARENA].map(C => `r = vec2(${C.rx.toFixed(3)}, ${C.rz.toFixed(3)}); k = (p - vec2(${C.cx.toFixed(3)}, ${C.cz.toFixed(3)})) / r; q = max(0.05, length(k)); d = min(d, abs(q - 1.0) * q / length(k / r));`).join('\n      ')}
+      if (d > 6.0) return 0.0;
+      return 1.0 - smoothstep(2.5, 3.5, d - grow * 0.3 + (tNoise(p * 0.9) - 0.5) * 1.1 + (tNoise(p * 3.7) - 0.5) * 0.6);
+    }`;
+
 // ---------------------------------------------------------------- ground
 function grassTexture() {
   const s = 512, c = document.createElement('canvas'); c.width = c.height = s;
@@ -634,6 +649,7 @@ const groundPBR = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 })
     sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute vec4 tint, mix4; varying vec4 vTint, vMix; varying vec2 vGp;\nvoid main() {\n  vTint = tint; vMix = mix4; vGp = position.xz;');
     sh.fragmentShader = sh.fragmentShader.replace('void main() {', `
       uniform sampler2D gD[4], gN[4], gR[4]; varying vec4 vTint, vMix; varying vec2 vGp;
+      ${TURF_GLSL}
       vec3 gCol = vec3(0.0), gNor = vec3(0.0); float gRough = 0.0;
       void groundLayer(sampler2D d, sampler2D n, sampler2D r, float scale, float rg, float w) {
         if (w < 0.004) return;
@@ -649,13 +665,18 @@ const groundPBR = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 })
       }
       void main() {`)
       .replace('#include <map_fragment>', `
-      groundLayer(gD[0], gN[0], gR[0], ${GROUND_SETS[0][1].toFixed(2)}, 0.0, vMix.x);
-      groundLayer(gD[1], gN[1], gR[1], ${GROUND_SETS[1][1].toFixed(2)}, 1.0, vMix.y);
+      float oval = ovalTrack(vGp, 0.0), turfW = vMix.x * (1.0 - oval), sandW = vMix.y + vMix.x * oval;
+      groundLayer(gD[0], gN[0], gR[0], ${GROUND_SETS[0][1].toFixed(2)}, 0.0, turfW);
+      gCol *= turfTint(vGp) * mix(0.8, 1.0, smoothstep(6.0, 34.0, vViewPosition.z));      // (darker down between the blades)
+      vec3 turfC = gCol; gCol = vec3(0.0);
+      groundLayer(gD[1], gN[1], gR[1], ${GROUND_SETS[1][1].toFixed(2)}, 1.0, sandW);
+      gCol = turfC + gCol * mix(vec3(1.0), vec3(0.8, 0.7, 0.6), oval * vMix.x);
       groundLayer(gD[2], gN[2], gR[2], ${GROUND_SETS[2][1].toFixed(2)}, 1.0, vMix.z);
       groundLayer(gD[3], gN[3], gR[3], ${GROUND_SETS[3][1].toFixed(2)}, 1.0, vMix.w);
       float gW = max(0.001, vMix.x + vMix.y + vMix.z + vMix.w);
       diffuseColor.rgb *= gCol / gW * vTint.rgb;`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(roughness * max(0.78, gRough / gW), 0.05, 1.0);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(mix(roughness * max(0.78, gRough / gW), 0.95, turfW), 0.05, 1.0);      // (wet turf does not shine like a wet track)')
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n  material.specularColor *= mix(1.0, 0.25, turfW);')      // (or a field seen along the ground turns milky)
       .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + (viewMatrix * vec4(gNor.x, 0.0, -gNor.y, 0.0)).xyz / gW * 0.9);');
   };
 }
@@ -733,7 +754,7 @@ const sea = (() => {
   return m;
 })();
 
-// ---------------------------------------------------------------- infinite grass blades (wrapped around a moving centre)
+// where the grass blades find the island's height, and how much grass grows there
 function isleTexture() {
   const M = ISLE_MAP, I = ISLE, a = new Uint16Array(M.nx * M.nz * 2), half = THREE.DataUtils.toHalfFloat;
   for (let iz = 0, k = 0; iz < M.nz; iz++) for (let ix = 0; ix < M.nx; ix++, k++) {
@@ -745,90 +766,121 @@ function isleTexture() {
   const t = new THREE.DataTexture(a, M.nx, M.nz, THREE.RGFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
   return t;
 }
-const GRASS_R = 70, GRASS_N = MOBILE ? 80000 : 220000;
+// ---------------------------------------------------------------- grass: tufts of curved blades, wrapped around a moving centre
+// Two layers of tufts (a dense one round you, a thinner one further off) and a scatter of small flowers. A blade takes its colour
+// from the turf it stands in (turfTint, the same function that colours the ground) and is lit, shadowed and hazed exactly like the
+// ground, so the layers melt into the field instead of standing on it. Its height follows broad patches: short in the arenas,
+// longer and uneven in the fields.
+const GRASS_LAYERS = MOBILE ? [{ R: 26, n: 14000, blades: 5 }, { R: 84, n: 24000, blades: 4 }] : [{ R: 26, n: 31000, blades: 6 }, { R: 96, n: 46000, blades: 4 }];
+const GRASS_N = GRASS_LAYERS[1].n;
 const grass = (() => {
-  const base = new THREE.BufferGeometry();
-  const p = [];
-  const lv = [0, 0.3, 0.6, 0.85];
-  for (const y of lv) { const hw = 0.5 * Math.pow(1 - y, 0.9); p.push(-hw, y, 0, hw, y, 0); }
-  p.push(0, 1, 0);
-  const idx = [];
-  for (let i = 0; i < lv.length - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-  const l = (lv.length - 1) * 2; idx.push(l, l + 1, l + 2);
-  base.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); base.setIndex(idx);
-  const geo = new THREE.InstancedBufferGeometry().copy(base);
-  geo.instanceCount = GRASS_N;
-  const off = new Float32Array(GRASS_N * 2), scl = new Float32Array(GRASS_N * 2), rot = new Float32Array(GRASS_N), vr = new Float32Array(GRASS_N);
-  for (let i = 0; i < GRASS_N; i++) {
-    off[i * 2] = Math.random() * GRASS_R; off[i * 2 + 1] = Math.random() * GRASS_R;
-    const tall = Math.random() < 0.08 ? 1.8 : 1;
-    scl[i * 2] = 0.022 + Math.random() * 0.018; scl[i * 2 + 1] = (0.12 + Math.random() * 0.22) * tall;
-    rot[i] = Math.random() * TAU; vr[i] = Math.random();
-  }
-  geo.setAttribute('aOffset', new THREE.InstancedBufferAttribute(off, 2));
-  geo.setAttribute('aScale', new THREE.InstancedBufferAttribute(scl, 2));
-  geo.setAttribute('aRot', new THREE.InstancedBufferAttribute(rot, 1));
-  geo.setAttribute('aVar', new THREE.InstancedBufferAttribute(vr, 1));
-  const mat = new THREE.ShaderMaterial({
-    side: THREE.DoubleSide,
-    uniforms: {
-      uCenter: { value: new V3() }, uR: { value: GRASS_R }, uTime: { value: 0 },
-      uBase: { value: new THREE.Color(0x2c4214) }, uTip: { value: new THREE.Color(0x8fa246) },
-      fogColor: { value: FOG }, fogNear: { value: scene.fog.near }, fogFar: { value: scene.fog.far },
-      uIsle: { value: isleTexture() }, uPx: { value: 1000 }, uHorse: { value: new V3() }, uLight: { value: new THREE.Color(1, 1, 1) },
-    },
-    vertexShader: `
+  const G = { uTime: { value: 0 }, uIsle: { value: isleTexture() }, uPx: { value: 1000 }, uHorse: { value: new V3() } };
+  const PRE = `
       uniform vec3 uCenter, uHorse; uniform float uR, uTime, uPx;
-      attribute vec2 aOffset, aScale; attribute float aRot, aVar;
+      attribute vec2 aOffset, aScale; attribute float aRot, aVar; attribute vec4 aB;
       ${TERRAIN_GLSL}
-      varying float vH, vVar, vDepth, vIsle, vThin;
-      void main(){
-        vec2 rel = mod(aOffset - uCenter.xz + uR * 0.5, uR) - uR * 0.5;
-        vec2 wp = uCenter.xz + rel;
-        float fade = (1.0 - smoothstep(uR * 0.32, uR * 0.5, length(rel))) * pondFade(wp) * yardFade(wp);
-        // perf: most blades are faded out or off-screen; bail out before terrainH() and the wind maths (cut the frame's GPU time
-        // by more than half on a laptop GPU). The view test uses y = 0 for the blade's base: terrain stays within ±4.1 m, so an
-        // 8 m margin can't drop a visible blade; the camera never rolls, so view-space x doesn't depend on the height at all.
-        vec3 vb = (viewMatrix * vec4(wp.x, 0.0, wp.y, 1.0)).xyz;
-        float wz = -vb.z + 8.0;
-        if (fade <= 0.0 || wz < 0.0 || abs(vb.x) * projectionMatrix[0][0] > wz + 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-        // a blade thinner than a pixel flickers on and off as the view turns (the whole field seemed to crawl). So far blades are
-        // drawn wide enough to cover one and a bit, and as many fewer of them: the same amount of green, and steady.
-        float wide = max(1.0, 1.35 * max(-vb.z, 1.0) / (aScale.x * projectionMatrix[1][1] * uPx));
+      ${TURF_GLSL}
+      varying vec3 vCol; varying float vTip; vec3 gP, gN;
+      const vec4 GONE = vec4(2.0, 2.0, 2.0, 1.0);
+      // how tall the grass stands at p (m)
+      float tall(vec2 p) { return mix(0.05, 0.075 + 0.17 * smoothstep(0.42, 0.85, tNoise(p * 0.075) * 0.65 + tNoise(p * 0.31 + 9.0) * 0.35), 0.15 + 0.85 * smoothstep(1.2, 1.9, ${ovalQ('p', COURSE)})); }`;
+  // everything up to where this tuft stands: wrapped round the centre, faded at the rim, dropped where nothing grows or nobody looks
+  const PLACE = (px) => `
+        vec2 rel = mod(aOffset - uCenter.xz + uR * 0.5, uR) - uR * 0.5, wp = uCenter.xz + rel;
+        float fade = (1.0 - smoothstep(uR * 0.3, uR * 0.5, length(rel))) * pondFade(wp) * yardFade(wp) * (1.0 - ovalTrack(wp, 0.9));
+        // perf: most of it is out of view: stop before the ground and wind maths. The view test uses y = 0 for the root (the terrain
+        // stays within a few metres of it); the camera never rolls, so view-space x doesn't depend on the height
+        vec3 vb = (viewMatrix * vec4(wp.x, 0.0, wp.y, 1.0)).xyz; float wz = -vb.z + 8.0;
+        if (fade <= 0.0 || wz < 0.0 || abs(vb.x) * projectionMatrix[0][0] > wz + 1.0) { gl_Position = GONE; return; }
+        // something thinner than a pixel flickers as the view turns: far ones are drawn wide enough to cover one and a bit, and as
+        // many fewer of them, so there is the same amount of green and it holds still
+        float wide = max(1.0, 1.35 * max(-vb.z, 1.0) / (${px} * projectionMatrix[1][1] * uPx));
         fade *= smoothstep(0.0, 0.12, 1.0 / wide - fract(aVar * 57.31) * 0.9);
-        if (fade <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-        vThin = 1.0 - 1.0 / wide;
-        vec2 land = landFade(wp); fade *= land.x; vIsle = land.y;
-        if (fade <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-        float h = position.y;
-        vec3 p = vec3(position.x * aScale.x * wide, h * aScale.y * fade, 0.0);
-        float c = cos(aRot), s = sin(aRot);
-        p = vec3(p.x * c, p.y, p.x * s);
-        float w = sin(uTime * 1.6 + wp.x * 0.31 + wp.y * 0.17) * 0.6 + sin(uTime * 3.3 + wp.x * 1.7 + wp.y * 0.9) * 0.25;
-        p.x += w * h * h * aScale.y * 0.35;
-        p.z += w * h * h * aScale.y * 0.15;
-        // flatten under the horse a little
-        vec2 dh = wp - uHorse.xz; float near = 1.0 - smoothstep(0.0, 1.2, length(dh));
-        p.y *= 1.0 - near * 0.6;
-        vec4 mv = viewMatrix * vec4(vec3(wp.x, terrainH(wp), wp.y) + p, 1.0);
-        gl_Position = projectionMatrix * mv;
-        vH = h; vVar = aVar; vDepth = -mv.z;
-      }`,
-    fragmentShader: `
-      uniform vec3 uBase, uTip, fogColor, uLight; uniform float fogNear, fogFar;
-      varying float vH, vVar, vDepth, vIsle, vThin;
-      void main(){
-        float HH = mix(vH, 0.5, 0.6 * vThin), VV = mix(vVar, 0.5, 0.6 * vThin);      // and far ones differ less from each other
-        vec3 col = mix(mix(uBase, vec3(0.3, 0.24, 0.08), vIsle), mix(uTip, vec3(0.6, 0.48, 0.2), vIsle), HH) * (0.75 + 0.5 * VV);   // dry gold on the island
-        col *= (0.55 + 0.6 * HH) * uLight;
-        col = mix(col, fogColor, smoothstep(fogNear, fogFar, vDepth));
-        gl_FragColor = vec4(col, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`
-  });
-  const m = new THREE.Mesh(geo, mat); m.frustumCulled = false;
-  scene.add(m);
+        vec2 land = fade > 0.0 ? landFade(wp) : vec2(0.0); fade *= land.x;
+        if (fade <= 0.0) { gl_Position = GONE; return; }`;
+  const BLADE = `${PLACE('aScale.x')}
+        float h = position.y, L = mix(tall(wp), 0.2, land.y) * aScale.y * position.z * fade, a = aB.z + aRot, lean = aB.w;
+        vec2 dir = vec2(cos(a), sin(a)), sd = vec2(-dir.y, dir.x), root = mat2(cos(aRot), sin(aRot), -sin(aRot), cos(aRot)) * aB.xy;
+        // the wind: slow gusts that travel over the field, and a quick tremble
+        float gust = 0.5 + 0.5 * sin(uTime * 0.9 - wp.x * 0.09 - wp.y * 0.05 + 2.0 * sin(wp.y * 0.03)), w = gust * 0.34 + 0.1 * sin(uTime * 4.0 + wp.x * 2.1 + aVar * 20.0);
+        vec2 dh = wp - uHorse.xz; float near = 1.0 - smoothstep(0.2, 1.1, length(dh));                       // trodden down under the horse
+        float y = L * h * (1.0 - 0.32 * lean * h) * (1.0 - 0.65 * near);
+        vec2 q = wp + root + dir * (lean * h * h * L * (0.95 + 0.8 * near)) + vec2(0.9, 0.42) * (w * h * h * L) + sd * (position.x * aScale.x * wide);
+        gP = vec3(q.x, terrainH(wp) + y - 0.004, q.y);
+        gN = normalize(vec3(dir * (0.45 * h) + sd * (sign(position.x) * 0.35), 1.0).xzy);
+        float r1 = fract(aVar * 91.7 + aB.z), far = 1.0 - 1.0 / wide;
+        vec3 turf = turfMean(wp);
+        vec3 c = turf * mix(vec3(0.8, 0.9, 0.7), vec3(1.25, 1.12, 1.0), mix(r1, 0.5, 0.7 * far));
+        c = mix(c, vec3(0.34, 0.27, 0.11), step(0.93, r1) * 0.7 * (1.0 - far));                                   // here and there a dry blade
+        c = mix(c, vec3(0.36, 0.28, 0.1) * (0.8 + 0.4 * r1), land.y);                                             // dry gold on the island
+        vTip = h; vCol = c * mix(0.5, 1.42, mix(h, 0.56, 0.5 * far));`;
+  const FLOWER = `${PLACE('0.011')}
+        fade *= (1.0 - land.y) * step(0.5, tNoise(wp * 0.06 + 31.0) + 0.25 * (fract(aVar * 7.7) - 0.5)) * smoothstep(1.3, 1.9, ${ovalQ('wp', COURSE)});
+        if (fade <= 0.0) { gl_Position = GONE; return; }
+        float L = tall(wp) * (0.75 + 0.5 * aScale.y) + 0.02, head = aB.w, w = 0.25 * sin(uTime * 1.3 + wp.x + aVar * 9.0);
+        vec2 dh = wp - uHorse.xz; L *= 1.0 - 0.7 * (1.0 - smoothstep(0.2, 1.1, length(dh)));
+        vec3 top = vec3(wp.x + w * L * 0.4, terrainH(wp) + L * fade, wp.y + w * L * 0.2), up = normalize(vec3(cos(aRot) * 0.35, 1.0, sin(aRot) * 0.35)), sx = normalize(cross(up, vec3(0.0, 0.0, 1.0))), sz = cross(sx, up);
+        gP = head > 0.5 ? top + (sx * position.x + sz * position.z + up * position.y) * 0.011 * (0.8 + 0.5 * aScale.y) * wide * fade : top - vec3(0.0, L * (1.0 - position.y) * fade, 0.0) + vec3(position.x * 0.002 * wide, 0.0, 0.0);
+        gN = vec3(0.0, 1.0, 0.0); vTip = 0.0;
+        vec3 petal = aVar < 0.45 ? vec3(0.8, 0.8, 0.76) : aVar < 0.85 ? vec3(0.78, 0.55, 0.03) : vec3(0.5, 0.28, 0.6);
+        vCol = head > 1.5 ? vec3(0.7, 0.42, 0.02) : head > 0.5 ? petal : turfMean(wp);`;
+  const mats = [];
+  const material = (R, body, key) => {
+    const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, side: THREE.DoubleSide }), U = m.userData.u = { uCenter: { value: new V3() }, uR: { value: R } };
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, G, U);
+      sh.vertexShader = sh.vertexShader.replace('void main() {', `${PRE}\nvoid main() {${body}`)
+        .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = gN;').replace('#include <begin_vertex>', 'vec3 transformed = gP;');
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying vec3 vCol; varying float vTip;\nvoid main() {')
+        .replace('#include <map_fragment>', 'diffuseColor.rgb *= vCol;')
+        .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal), nonPerturbedNormal = normal;')   // (the same on both faces)
+        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n  material.specularColor *= 0.25;')
+        // looking towards the sun, the tips glow a little: light comes through them
+        .replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>
+        #if NUM_DIR_LIGHTS > 0
+          reflectedLight.directDiffuse += diffuseColor.rgb * vec3(0.75, 0.9, 0.3) * directLight.color * (0.16 * vTip * pow(max(0.0, dot(-normalize(vViewPosition), directionalLights[0].direction)), 3.0));
+        #endif`);
+    };
+    m.customProgramCacheKey = () => 'grass-' + key;
+    mats.push(m); return m;
+  };
+  const layer = (R, n, base, mat, wid) => {
+    const geo = new THREE.InstancedBufferGeometry().copy(base); geo.instanceCount = n;
+    const off = new Float32Array(n * 2), scl = new Float32Array(n * 2), rot = new Float32Array(n), vr = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      off[i * 2] = Math.random() * R; off[i * 2 + 1] = Math.random() * R;
+      scl[i * 2] = wid * (0.8 + Math.random() * 0.5); scl[i * 2 + 1] = (0.7 + Math.random() * 0.6) * (Math.random() < 0.06 ? 1.6 : 1);
+      rot[i] = Math.random() * TAU; vr[i] = Math.random();
+    }
+    for (const [k, a, s] of [['aOffset', off, 2], ['aScale', scl, 2], ['aRot', rot, 1], ['aVar', vr, 1]]) geo.setAttribute(k, new THREE.InstancedBufferAttribute(a, s));
+    const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; m.receiveShadow = true; return m;
+  };
+  // a tuft: blades that lean out from its middle. position = (side, how far up the blade, this blade's length), aB = root x, z, direction, lean
+  const tuft = (blades, lv, spread) => {
+    const p = [], b = [], idx = [];
+    for (let k = 0; k < blades; k++) {
+      const a = k / blades * TAU + Math.random() * 0.9, r = spread * Math.sqrt(Math.random()), len = 0.6 + 0.55 * Math.random(), lean = 0.25 + 0.75 * Math.random(), s = p.length / 3;
+      for (const y of lv) { const hw = 0.5 * Math.pow(1 - y, 0.6) * (0.75 + y * 0.5); for (const e of [-hw, hw]) { p.push(e, y, len); b.push(Math.cos(a) * r, Math.sin(a) * r, a, lean); } }
+      p.push(0, 1, len); b.push(Math.cos(a) * r, Math.sin(a) * r, a, lean);
+      for (let i = 0; i < lv.length - 1; i++) { const q = s + i * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
+      const l = s + (lv.length - 1) * 2; idx.push(l, l + 1, l + 2);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('aB', new THREE.Float32BufferAttribute(b, 4)); g.setIndex(idx); return g;
+  };
+  const flower = (() => {
+    const p = [-1, 0, 0, 1, 0, 0, 0, 1, 0], b = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], idx = [0, 1, 2], N = 7;
+    for (let i = 0; i < N; i++) { const a = i / N * TAU, s = p.length / 3; p.push(0, 0, 0, Math.cos(a - 0.36), 0.25, Math.sin(a - 0.36), Math.cos(a + 0.36), 0.25, Math.sin(a + 0.36)); b.push(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1); idx.push(s, s + 2, s + 1); }
+    const s = p.length / 3; for (let i = 0; i < 5; i++) { const a = i / 5 * TAU; p.push(Math.cos(a) * 0.36, 0.3, Math.sin(a) * 0.36); b.push(0, 0, 0, 2); } idx.push(s, s + 2, s + 1, s, s + 3, s + 2, s, s + 4, s + 3);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('aB', new THREE.Float32BufferAttribute(b, 4)); g.setIndex(idx); return g;
+  })();
+  const [A, B] = GRASS_LAYERS;
+  const m = layer(B.R, B.n, tuft(B.blades, [0, 0.5], 0.09), material(B.R, BLADE, 'blade'), 0.011);
+  const near = layer(A.R, A.n, tuft(A.blades, [0, 0.4, 0.75], 0.055), material(A.R, BLADE, 'blade'), 0.0075), fl = layer(50, MOBILE ? 2500 : 9000, flower, material(50, FLOWER, 'flower'), 1);
+  m.add(near, fl); scene.add(m);
+  // what is drawn, as a fraction of it all (the quality governor)
+  m.userData = { u: G, mats, density: (k) => { m.geometry.instanceCount = Math.round(B.n * k); near.geometry.instanceCount = Math.round(A.n * k); },
+    // each layer is centred a little ahead of you, by how far it reaches
+    centre: (x, z, fx, fz) => { [14, 3, 8].forEach((d, i) => mats[i].userData.u.uCenter.value.set(x + fx * d, 0, z + fz * d)); } };
   return m;
 })();
 
@@ -1020,7 +1072,6 @@ function mergeStaticChildren(g, keep = []) {
 
 // ---------------------------------------------------------------- jumping course
 const fences = [];
-const trackMat = new THREE.MeshStandardMaterial({ color: 0x9c8462, roughness: 1, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide });
 const looseRails = [];
 (() => {
   const canvasTex = (w, h, draw, rep) => {
@@ -1163,7 +1214,7 @@ const looseRails = [];
 
   // table bank: jump up, ride across, drop off the far side
   {
-    const top = new THREE.MeshStandardMaterial({ map: gTex.clone(), roughness: 1 }); top.map.repeat.set(1.5, 1.2); top.map.needsUpdate = true;
+    const top = new THREE.MeshStandardMaterial({ map: new THREE.TextureLoader().load('assets/ground/grass_diffuse.jpg'), color: new THREE.Color(0.55, 0.68, 0.58), roughness: 1 }); top.map.wrapS = top.map.wrapT = THREE.RepeatWrapping; top.map.repeat.set(2.7, 2.1); top.map.colorSpace = THREE.SRGBColorSpace; top.map.anisotropy = 8;
     const side = new THREE.MeshStandardMaterial({ color: 0x6e5a3c, roughness: 1 });
     const y0 = FLATS.find(f => f.x === BANK.x).h0;
     const b = shadow(new THREE.Mesh(new THREE.BoxGeometry(BANK.hx * 2 + 0.2, BANK.h + 0.4, BANK.hz * 2 + 0.2), [side, side, top, side, side, side]));
@@ -1195,21 +1246,6 @@ const looseRails = [];
       reeds.setMatrixAt(n++, m);
     }
     reeds.count = n; reeds.castShadow = true; scene.add(reeds);
-  }
-
-  // sandy track ribbon around each arena's oval
-  for (const C of [COURSE, PONY_ARENA]) {
-    const pos = [], idx = [], W = 3.2, SEG = 240, y = groundH(C.cx, C.cz) + 0.012;
-    for (let i = 0; i <= SEG; i++) {
-      const th = i / SEG * TAU;
-      const cx = C.cx + C.rx * Math.cos(th), cz = C.cz + C.rz * Math.sin(th);
-      let nx = Math.cos(th) / C.rx, nz = Math.sin(th) / C.rz; const nl = Math.hypot(nx, nz); nx /= nl; nz /= nl;
-      pos.push(cx - nx * W, y, cz - nz * W, cx + nx * W, y, cz + nz * W);
-      if (i < SEG) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
-    }
-    const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); tg.setIndex(idx); tg.computeVertexNormals();
-    const track = new THREE.Mesh(tg, trackMat);
-    track.receiveShadow = true; scene.add(track);
   }
 })();
 
@@ -5070,9 +5106,9 @@ function updateCamera(dt, time) {
   sun.target.position.addScaledVector(_sr, Math.round(sr / texel) * texel - sr).addScaledVector(_su, Math.round(su / texel) * texel - su);
   sun.position.copy(sun.target.position).addScaledVector(sunDir, 40);
   const fwd = _cf.subVectors(camState.look, camState.pos).setY(0).normalize();
-  grass.material.uniforms.uCenter.value.set(F.x + fwd.x * 14, 0, F.z + fwd.z * 14);
-  grass.material.uniforms.uHorse.value.set(st.x, 0, st.z);
-  grass.material.uniforms.uTime.value = time;
+  grass.userData.centre(F.x, F.z, fwd.x, fwd.z);
+  grass.userData.u.uHorse.value.set(st.x, 0, st.z);
+  grass.userData.u.uTime.value = time;
   sky.position.copy(camera.position);
 }
 
@@ -5236,14 +5272,11 @@ function updateEnv(dt) {
   FOG.lerp(_warmHor, 0.25 * ik).lerp(SPACE_HOR, sk); scene.fog.color.copy(FOG); scene.fog.near = near; scene.fog.far = far * (1 + 0.5 * ik);
   SEA.t = (SEA.t ?? 0) + dt; sea.material.userData.u.uT.value = SEA.t;
   sea.material.normalScale.setScalar(0.55 / (1 + Math.max(0, camera.position.y - SEA.level) / 60));   // from high up the ripples would only shimmer
-  const gu = grass.material.uniforms; gu.fogNear.value = near; gu.fogFar.value = far;
   renderer.toneMappingExposure = e.exp;
-  const li = (0.42 * e.sunI * Math.max(0.03, e.sun.y) + 0.55 * e.hemiI) / LIGHT_REF;
-  gu.uLight.value.copy(e.sky).lerp(e.sunCol, 0.5).multiplyScalar(li);
   // wet ground: darker and a little shiny, with puddles on the track
   groundMat.color.setScalar(lerp(1, 0.66, e.wet)); groundMat.roughness = lerp(1, 0.62, e.wet);
+  for (const m of grass.userData.mats) m.color.copy(groundMat.color);
   groundPBR.color.copy(groundMat.color); groundPBR.roughness = groundMat.roughness;
-  trackMat.color.set(0x9c8462).multiplyScalar(lerp(1, 0.62, e.wet)); trackMat.roughness = lerp(1, 0.4, e.wet);
   puddleMat.opacity = 0.85 * clamp((e.wet - 0.3) / 0.7, 0, 1);
   rainFx.mat.opacity = 0.55 * e.rain * (1 - sk);
   rainFx.lines.visible = e.rain * (1 - sk) > 0.02;

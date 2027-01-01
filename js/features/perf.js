@@ -150,7 +150,7 @@ export function init(SU) {
     if (gfx.setPixelRatio) gfx.setPixelRatio(s.pr);        // takes effect when the next picture is drawn (resizing the canvas now would blank it)
     else if (Math.abs(renderer.getPixelRatio() - s.pr) > 0.001) renderer.setPixelRatio(s.pr);
     gfx.setSamples?.(s.pr > 1.1 || s.pr < 0.8 ? 2 : 4);       // fewer pixels: smoother edges make up for it
-    gfx.grass.geometry.instanceCount = s.grass;
+    gfx.grass.userData.density(s.grass / GRASS_N);
     const sh = gfx.sun.shadow;
     if (sh.mapSize.x !== s.shadow) { sh.mapSize.setScalar(s.shadow); if (sh.map) { sh.map.dispose(); sh.map = null; } }
     shadowEvery = s.every; renderer.shadowMap.autoUpdate = s.every === 1;
