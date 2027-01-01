@@ -222,6 +222,9 @@ const post = await (async () => {
     const ao = new N8AOPass(scene, camera, innerWidth, innerHeight);
     Object.assign(ao.configuration, { aoRadius: 1.1, distanceFalloff: 1.0, intensity: 2.4, halfRes: true, depthAwareUpsampling: true, gammaCorrection: false, transparencyAware: false });
     ao.setQualityMode('Medium');
+    // Left to itself the pass notices see-through things in the world (water, hair, the sky) and then draws the whole world two
+    // more times every frame to keep its shading off them: three times the work on the processor. The shading is faint there anyway.
+    ao.autoDetectTransparency = false; ao.configuration.transparencyAware = false;
     const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.16, 0.6, 1.15);   // strength, radius, threshold (only what is brighter than white)
     const smaa = new SMAAPass(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
     composer.addPass(ao); composer.addPass(bloom); composer.addPass(new OutputPass()); composer.addPass(smaa);
@@ -231,8 +234,17 @@ const post = await (async () => {
 gfx.post = !!post;
 // the finishing passes smooth the edges themselves: past 1.5 screen pixels per pixel they cost a great deal for nothing you can see
 if (post && !MOBILE && gfx.maxPixelRatio > 1.5) { gfx.maxPixelRatio = 1.5; renderer.setPixelRatio(1.5); post.composer.setPixelRatio(1.5); }
-gfx.setPixelRatio = (pr) => { renderer.setPixelRatio(pr); post?.composer.setPixelRatio(pr); };
-function drawFrame() { if (post && gfx.post) post.composer.render(); else renderer.render(scene, camera); }
+// Resizing the canvas empties it. A change of render scale that lands after this frame's picture was drawn (the quality governor
+// runs in its own animation-frame callback, after the game's) would leave a blank canvas on screen until the next picture: a
+// flash. So a new scale only waits here, and takes effect just before the next picture is drawn.
+let pendingPR = 0;
+gfx.setPixelRatio = (pr) => { pendingPR = pr; };
+gfx.passes = post;
+function drawFrame() {
+  if (pendingPR && Math.abs(pendingPR - renderer.getPixelRatio()) > 0.001) { renderer.setPixelRatio(pendingPR); post?.composer.setPixelRatio(pendingPR); }
+  pendingPR = 0;
+  if (post && gfx.post) post.composer.render(); else renderer.render(scene, camera);
+}
 
 const sunDir = new V3(-0.45, 0.75, -0.5).normalize();
 const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x5b6a3c, 1.1);
@@ -5373,11 +5385,14 @@ addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight); post?.composer.setSize(innerWidth, innerHeight);
   dust.mat.uniforms.uScale.value = splash.mat.uniforms.uScale.value = innerHeight;
+  drawFrame();                                          // resizing emptied the canvas: fill it again at once (the next frame may be one the 60-a-second cap skips)
 });
 
 // ---------------------------------------------------------------- feature API: the rest of the game, for js/features/*.js
 const _pp = new V3();
 Object.assign(SU, {
+  redraw: drawFrame,       // after drawing something else into the game's canvas (a feature's picture), put the game's picture back at once
+
   THREE, mergeGeometries, scene, camera, renderer, clock, MOBILE,
   scan, scatterLOD,
   gfx: Object.assign(gfx, { grass, sun, GRASS_N, herd }),     // for js/features/perf.js (quality governor, rig batching)
