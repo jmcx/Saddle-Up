@@ -151,19 +151,20 @@ if (/[?&]seed=\d+/.test(location.search)) { let a = +location.search.match(/seed
 <div id="stride" aria-hidden="true"><div class="lbl"></div><div class="bar"><div class="zone"></div><div class="mark"></div></div></div>
 <div id="touch">
   <div class="pad l"><button data-k="ArrowLeft" aria-label="Steer left">◀</button><button data-k="ArrowRight" aria-label="Steer right">▶</button></div>
-  <div class="pad r"><div class="col"><button data-act="up" aria-label="Faster">▲</button><button data-act="down" aria-label="Slower">▼</button></div><button data-act="jump" class="jump">Jump</button></div>
+  <div class="pad r"><div class="col"><button data-act="up" aria-label="Faster">▲</button><button data-act="down" aria-label="Slower">▼</button></div><button data-k="x" class="jump" hidden>Dive</button><button data-act="jump" class="jump">Jump</button></div>
 </div>
 <div id="start"><div><b>Saddle Up</b><em>Click or tap to ride</em><span>↑ ↓ gait · ← → steer · Space jump · E get off · Q let go · Tab animal · C course · T time · Y weather · U auto weather</span></div></div>
 <div id="help">
   <kbd>↑</kbd> <kbd>↓</kbd> change gait &nbsp;·&nbsp; <kbd>←</kbd> <kbd>→</kbd> steer &nbsp;·&nbsp; on foot: hold ↑ to walk, tap ↑ twice to run<br>
   <kbd>Space</kbd> jump &nbsp;·&nbsp; <kbd>E</kbd> get off / on / take lead &nbsp;·&nbsp; <kbd>Q</kbd> let go<br><kbd>Tab</kbd> next animal &nbsp;·&nbsp; <kbd>P</kbd> rider &nbsp;·&nbsp; <kbd>C</kbd> course &nbsp;·&nbsp; <kbd>R</kbd> reset<br>
-  <kbd>T</kbd> time of day &nbsp;·&nbsp; <kbd>Y</kbd> weather &nbsp;·&nbsp; <kbd>U</kbd> auto weather<br> drag to orbit &nbsp;·&nbsp; scroll to zoom &nbsp;·&nbsp; <kbd>M</kbd> sound on/off
+  <kbd>T</kbd> time of day &nbsp;·&nbsp; <kbd>Y</kbd> weather &nbsp;·&nbsp; <kbd>U</kbd> auto weather<br> <kbd>X</kbd> dive (turtles) &nbsp;·&nbsp; drag to orbit &nbsp;·&nbsp; scroll to zoom &nbsp;·&nbsp; <kbd>M</kbd> sound on/off
 </div>
 
 <script type="module">
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { dressTurtle, poseTurtle } from './js/turtle.js';
 
 const V3 = THREE.Vector3;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -228,6 +229,10 @@ const post = await (async () => {
     ao.autoDetectTransparency = false; ao.configuration.transparencyAware = false;
     const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.16, 0.6, 1.15);   // strength, radius, threshold (only what is brighter than white)
     const bloomSize = bloom.setSize.bind(bloom); bloom.setSize = (w, h) => bloomSize(Math.ceil(w / 2), Math.ceil(h / 2));   // a glow is blurred anyway: half size looks the same
+    // One pixel whose sum went wrong (not a number, or endless) would be blurred over the whole picture and black it out for a frame: a
+    // flash. So such a pixel gives no glow. (Its bits are looked at: compilers are free to throw an isnan() away.)
+    const hp = bloom.materialHighPassFilter, sample = 'vec4 texel = texture2D( tDiffuse, vUv );'; if (!hp.fragmentShader.includes(sample)) console.warn('bloom guard not applied');
+    hp.fragmentShader = hp.fragmentShader.replace(sample, sample + ' { uvec3 e = floatBitsToUint(texel.rgb) & 0x7f800000u; if (e.r == 0x7f800000u || e.g == 0x7f800000u || e.b == 0x7f800000u) texel = vec4(0.0); texel.rgb = min(texel.rgb, vec3(200.0)); }');
     // Edges are smoothed while the world is drawn (each pixel samples shapes in several places), not guessed from the finished
     // picture (SMAA, used before): that looked fine standing still, but edges broke up and crawled when the view turned.
     gfx.setSamples = (n) => { if (ao.beautyRenderTarget.samples !== n) { ao.beautyRenderTarget.samples = n; ao.beautyRenderTarget.dispose(); } };
@@ -427,8 +432,9 @@ BANK.ax = new V3(Math.cos(BANK.ang), 0, -Math.sin(BANK.ang)); BANK.az = new V3(M
 // ---- the sea and the two countries. Each country is a blob of land: its shoreline is a circle of radius r around (x, z) that
 // wobbles with the bearing (a3, p3, a5, p5). coastD() is how many metres inland of that line a point is (negative: out at sea);
 // the ground runs down from the land's own height (SHORE_IN m inland) to the sea bed (SHORE_OUT m out). The sea is one flat sheet
-// at SEA.level; you can wade SEA.wade deep, anything deeper needs wings.
-const SEA = { level: -5.2, bed: -13, wade: 0.5 };
+// at SEA.level; you can wade SEA.wade deep, anything deeper needs wings or a turtle. The bed is a gently rolling plain of sand, but
+// south of the island it falls away into the deep basin of the coral reef (REEF: an oval, metres; hole: a deeper pit in it).
+const SEA = { level: -5.2, bed: -13, wade: 0.5, solids: [], under: false };   // solids: what stops a swimmer under water, balls { x, y, z, r } (js/features/reef.js) · under: the camera is under water
 const SHORE_IN = 25, SHORE_OUT = 45;
 // the castle's rock, out in the bay: a cliff all round with a broad lawn on top, as solid as the rest of the ground (js/features/castle.js
 // builds the castle on it). y: how high the lawn is · in, out: the two faces of the six-sided curtain wall, in metres from the middle ·
@@ -455,6 +461,14 @@ const coastD = (C, x, z) => { const dx = x - C.x, dz = z - C.z, a = Math.atan2(d
 const shoreK = (d) => sstep(-SHORE_OUT, SHORE_IN, d);
 HOME.inner2 = (HOME.r * (1 - HOME.a3 - HOME.a5) - SHORE_IN) ** 2;   // closer to the middle than this is never near the shore
 
+const REEF = { x: 520, z: 318, a: 158, b: 98, floor: -27, hole: { x: 604, z: 330, r: 21, y: -37 } };
+const reefK = (x, z) => 1 - sstep(0.5, 1, Math.hypot((x - REEF.x) / REEF.a, (z - REEF.z) / REEF.b) * (1 + 0.07 * Math.sin(x * 0.05 + 1) * Math.sin(z * 0.06)));
+// how deep the sea is where no land comes near (never deeper than SEA.bed outside the basin: the castle's rock and the stacks stand on it)
+function bedH(x, z) {
+  const k = x > 350 && z > 210 ? reefK(x, z) : 0; let h = SEA.bed + 0.55 + 0.5 * Math.sin(x * 0.07 + 1.3 * Math.sin(z * 0.031)) * Math.sin(z * 0.053 + 0.8);
+  if (k > 0) { const P = REEF.hole; h = lerp(h, REEF.floor + 1.7 * Math.sin(x * 0.045 + 0.6) * Math.sin(z * 0.06 + 2) + 0.5 * Math.sin(x * 0.13 + z * 0.09), k); h = lerp(h, P.y, 1 - sstep(P.r * 0.55, P.r, Math.hypot(x - P.x, z - P.z))); }
+  return h;
+}
 function hillsH(x, z) {
   return 2.4 * Math.sin(x * 0.021 + 1.3) * Math.sin(z * 0.017 + 0.4) + 1.2 * Math.sin(x * 0.043 + z * 0.029 + 0.7) + 0.45 * Math.sin(x * 0.093 + 2.1) * Math.cos(z * 0.081 + 0.3);
 }
@@ -489,7 +503,7 @@ function buildIsleMap() {
   }
   for (let iz = 0, k = 0; iz < M.nz; iz++) for (let ix = 0; ix < M.nx; ix++, k++) {
     const x = M.x0 + ix * M.d, z = M.z0 + iz * M.d, s = shoreK(coastD(ISLE, x, z));
-    let h = s > 0 ? lerp(SEA.bed, isleH(x, z), s) : SEA.bed;
+    let h = bedH(x, z); if (s > 0) h = lerp(h, isleH(x, z), s);
     if (M.track[k] < 20) h = lerp(h, near[k], 1 - sstep(RACE.half + 3.6, RACE.half + 8.5, M.track[k]));
     M.h[k] = h;
   }
@@ -510,8 +524,8 @@ function landH(x, z) {
   if (hx * hx + hz * hz < HOME.inner2) return homeH(x, z);
   const dH = coastD(HOME, x, z);
   if (dH >= SHORE_IN) return homeH(x, z);
-  const sH = shoreK(dH); if (sH > 0) return lerp(SEA.bed, homeH(x, z), sH);
-  return isleMapAt(ISLE_MAP.h, x, z, SEA.bed);
+  const sH = shoreK(dH); if (sH > 0) return lerp(bedH(x, z), homeH(x, z), sH);
+  const h = isleMapAt(ISLE_MAP.h, x, z, 1e9); return h < 1e8 ? h : bedH(x, z);
 }
 // the home country: rolling ground + levelled spots + pond basin (no bank)
 function homeH(x, z) {
@@ -666,17 +680,26 @@ groundMat.onBeforeCompile = (sh) => {
 // then darker under water, a bare pale yard, darker rock on the hill); the shader blends colour, bumps and roughness, and breaks up
 // the repeat with a second, much larger sample. The plain generated material above is what shows until the pictures have loaded.
 const GROUND_SETS = [['grass', 3.4, 'rough'], ['sand_01', 2.6, 'arm'], ['gravelly_sand', 3.8, 'arm'], ['red_laterite_soil_stones', 4.2, 'arm']];   // file name, metres per repeat, which file holds roughness
+// the net of light the waves throw on the sea bed, paler the deeper it is (p: x, z on the bed, d: how deep, t: seconds)
+const SEA_U = { uUnder: { value: 0 }, uT: { value: 0 } };
+const CAUSTIC_GLSL = `
+      float caustic(vec2 p, float d, float t) {
+        p *= 0.42; vec2 i = p; float c = 1.0;
+        for (int k = 0; k < 3; k++) { float a = t * 0.6 * (1.0 - 0.28 * float(k)) + 4.0 * float(k); i = p + vec2(cos(a - i.x) + sin(a + i.y), sin(a - i.y) + cos(a + i.x)); float u = sin(i.x + a), w = cos(i.y + a); c += 0.36 * abs(u * w) / (length(vec2(p.x * w, p.y * u)) + 1e-3); }      // (no division by u or w: they pass through zero, and one bad pixel would black out the whole picture through the bloom)
+        return pow(clamp(c / 3.0, 0.0, 1.6), 2.0) * 1.1 * exp(-d * 0.05);
+      }`;
 const groundPBR = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
 {
   const mgr = new THREE.LoadingManager(() => { ground.geometry = ground.userData.pbrGeo; ground.material = groundPBR; }), tl = new THREE.TextureLoader(mgr), maxA = renderer.capabilities.getMaxAnisotropy();
   const tex = (file, srgb) => { const t = tl.load(`assets/ground/${file}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(8, maxA); if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
   const U = { gD: { value: GROUND_SETS.map(([n]) => tex(n + '_diffuse', true)) }, gN: { value: GROUND_SETS.map(([n]) => tex(n + '_nor_gl')) }, gR: { value: GROUND_SETS.map(([n, , r]) => tex(n + '_' + r)) } };
   groundPBR.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, U);
-    sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute vec4 tint, mix4; varying vec4 vTint, vMix; varying vec2 vGp;\nvoid main() {\n  vTint = tint; vMix = mix4; vGp = position.xz;');
+    Object.assign(sh.uniforms, U, { uUnder: SEA_U.uUnder, uSeaT: SEA_U.uT });
+    sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute vec4 tint, mix4; varying vec4 vTint, vMix; varying vec2 vGp; varying float vGy;\nvoid main() {\n  vTint = tint; vMix = mix4; vGp = position.xz; vGy = position.y;');
     sh.fragmentShader = sh.fragmentShader.replace('void main() {', `
-      uniform sampler2D gD[4], gN[4], gR[4]; varying vec4 vTint, vMix; varying vec2 vGp;
+      uniform sampler2D gD[4], gN[4], gR[4]; varying vec4 vTint, vMix; varying vec2 vGp; varying float vGy; uniform float uUnder, uSeaT;
       ${TURF_GLSL}
+      ${CAUSTIC_GLSL}
       vec3 gCol = vec3(0.0), gNor = vec3(0.0); float gRough = 0.0;
       void groundLayer(sampler2D d, sampler2D n, sampler2D r, float scale, float rg, float w) {
         if (w < 0.004) return;
@@ -701,7 +724,9 @@ const groundPBR = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 })
       groundLayer(gD[2], gN[2], gR[2], ${GROUND_SETS[2][1].toFixed(2)}, 1.0, vMix.z);
       groundLayer(gD[3], gN[3], gR[3], ${GROUND_SETS[3][1].toFixed(2)}, 1.0, vMix.w);
       float gW = max(0.001, vMix.x + vMix.y + vMix.z + vMix.w);
-      diffuseColor.rgb *= gCol / gW * vTint.rgb;`)
+      // seen from under the water the sand is as pale as it is, with the light that the waves gather dancing over it
+      float gDeep = uUnder * smoothstep(0.0, 1.5, ${SEA.level.toFixed(3)} - vGy);
+      diffuseColor.rgb *= gCol / gW * mix(vTint.rgb, vec3(1.3, 1.24, 1.12) * (0.8 + 1.6 * caustic(vGp, ${SEA.level.toFixed(3)} - vGy, uSeaT)), gDeep);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(mix(roughness * max(0.78, gRough / gW), 0.95, turfW), 0.05, 1.0);      // (wet turf does not shine like a wet track)')
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n  material.specularColor *= mix(1.0, 0.25, turfW);')      // (or a field seen along the ground turns milky)
       .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + (viewMatrix * vec4(gNor.x, 0.0, -gNor.y, 0.0)).xyz / gW * 0.9);');
@@ -777,7 +802,7 @@ const sea = (() => {
   m.position.set(200, SEA.level, 0); m.renderOrder = -1;
   scene.add(m);
   // dark water under the sheet, further out than the sea bed is modelled
-  const deep = new THREE.Mesh(new THREE.PlaneGeometry(7000, 7000).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x0b2a33, roughness: 1 })); deep.position.set(200, SEA.bed - 0.6, 0); scene.add(deep);
+  const deep = new THREE.Mesh(new THREE.PlaneGeometry(7000, 7000).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x0b2a33, roughness: 1 })); deep.position.set(200, REEF.hole.y - 3, 0); scene.add(deep);
   return m;
 })();
 
@@ -1291,6 +1316,8 @@ const OUT_HOMES = [{ name: 'Acacia', x: STABLE.x + 43, z: STABLE.z - 17, yaw: 0,
 // the island's three stand under the ranch's open shelter (metres from the ranch's middle: js/features/island.js builds it around them)
 const ISLE_HOMES = [['Sirocco', -8], ['Mistral', 0], ['Zigzag', 8]].map(([name, lx]) => ({ name, x: ISLE.x + ISLE.farm.x + lx, z: ISLE.z + ISLE.farm.z + 16.5, yaw: Math.PI, hay: null, isle: true }));
 OUT_HOMES.push(...ISLE_HOMES);
+// the two turtles rest on the sand of the island's south beach, a few steps from the water and the reef (order: as in BREEDS)
+OUT_HOMES.push({ name: 'Noisette', x: 522, z: 194, yaw: 0.3, hay: null, isle: true }, { name: 'Azur', x: 509, z: 201, yaw: -0.2, hay: null, isle: true });
 const homeOf = (i) => stallBoxes[i] ?? OUT_HOMES[i - stallBoxes.length];
 const PLACES = {};           // named spots in the yard, in world coordinates, for the feature modules (SU.world.places)
 (() => {
@@ -2381,6 +2408,12 @@ const BREEDS = [
     blaze: null, socks: [false, false, false, false],
     mane: 'upright', maneL: 1.2, forelock: 0, tail: 'tuft', tailL: 1.1, tailW: 1, feather: false, pattern: 'zebra',
   },
+  // ---- the two turtles (js/turtle.js; home: the island's south beach). swims: 'land' or 'sea' · swim: how fast in the water, rise: how fast up and down
+  ...[{ name: 'Giant Tortoise', desc: 'Domed shell, strong legs', swims: 'land', speed: 0.5, swim: 0.55, rise: 2.4, coat: 0xb89450, hair: 0x2e2116 },
+    { name: 'Sea Turtle', desc: 'Long flippers, fast in the water', swims: 'sea', speed: 0.34, swim: 0.92, rise: 3.6, coat: 0x6b3f1c, hair: 0xc08a45 }].map(t => ({
+    kind: 'Turtle', S: 1, k: 0.5, kw: 1, bodyW: 2.3, bodyH: 1, neckL: 1, neckW: 1, headS: 1, headL: 1, earL: 1, earW: 1,
+    top: 0, points: 0x332a1e, muzzle: 0x332a1e, hoof: 0x332a1e, sheen: 0x000000, blaze: null, socks: [false, false, false, false],
+    mane: 'flat', maneL: 1, forelock: 0, tail: 'full', tailL: 1, tailW: 1, feather: false, pattern: null, ...t })),
 ];
 
 function noise3(x, y, z) {
@@ -2577,22 +2610,91 @@ function riderSkin(P, parts, helmet) {
   const mats = [
     new THREE.MeshStandardMaterial({ map: T.detail, normalMap: T.nor, normalScale: new THREE.Vector2(0.8, -0.8), vertexColors: true, roughness: 0.85 }),
     new THREE.MeshStandardMaterial({ map: T.detail, normalMap: T.nor, normalScale: new THREE.Vector2(0.5, -0.5), color: 0x1c1815, roughness: 0.38 }),
-    new THREE.MeshStandardMaterial({ map: fair ? T.blonde : T.brown, roughness: 0.62 }),
+    new THREE.MeshStandardMaterial({ map: look.bangs ? cherryTex() : fair ? T.blonde : T.brown, roughness: 0.62 }),
   ];
   P.mats.push(...mats);
   const bones = [...RIDER_BONES, 'chest', 'hair'].map(() => { const b = new THREE.Object3D(); P.group.add(b); return b; });
   const skeleton = new THREE.Skeleton(bones, RIDER.inv.map(m => m.clone()));
   P.skin = { bones, meshes: [], glove: null };
-  [cloth, RIDER.geo.leather, RIDER.geo.head].forEach((geo, i) => {
+  [cloth, RIDER.geo.leather, look.bangs ? fringeHair().head : RIDER.geo.head].forEach((geo, i) => {
     const m = new THREE.SkinnedMesh(geo, mats[i]); m.bind(skeleton, new THREE.Matrix4()); m.castShadow = m.receiveShadow = true; m.frustumCulled = false;
     P.group.add(m); P.skin.meshes.push(m); if (i === 1) P.skin.glove = m;
   });
   // the helmet is sized and set to the avatar's head
   const hb = RIDER.head, cp = RIDER.cap, HK = RIDER.HEAD_K, A = RIDER.headAt, halfW = (cp.max.x - cp.min.x) / 2 * HK * 1.06 + 0.012, top = (cp.max.y - A.y) * HK + 0.01, k = halfW / 0.104;
   helmet.scale.set(k, k, ((cp.max.z - cp.min.z) / 2 * HK * 1.04 + 0.012) / 0.104); helmet.position.set(0, top - 0.128 * k, ((cp.min.z + cp.max.z) / 2 - A.z) * HK);
+  if (look.bangs) {
+    const m = new THREE.Mesh(fringeHair().locks, mats[3] = new THREE.MeshStandardMaterial({ map: cherryTex(), roughness: 0.74, envMapIntensity: 0.75, side: THREE.DoubleSide })); P.mats.push(mats[3]);
+    m.castShadow = m.receiveShadow = true; P.headG.add(m);
+    helmet.rotation.x = -0.2; helmet.position.y += 0.016; helmet.position.z -= 0.006;      // pushed back a little, so the fringe and the eyes show under its peak
+    // no hair where the helmet is (it would come through the shell)
+    helmet.updateMatrix(); const U = { uHat: { value: helmet.matrix.clone().invert() }, uOn: { value: 1 } };
+    mats[3].onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, U);
+      sh.vertexShader = 'uniform mat4 uHat; varying float vHat;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vHat = (uHat * vec4(position, 1.0)).y;');
+      sh.fragmentShader = 'uniform float uOn; varying float vHat;\n' + sh.fragmentShader.replace('#include <map_fragment>', 'if (uOn > 0.5 && vHat > 0.034) discard;\n#include <map_fragment>');
+    };
+    m.onBeforeRender = () => { U.uOn.value = helmet.visible ? 1 : 0; };
+  }
   // the bones are laid on the figure's parts just before the world is drawn, whatever posed them
   const up = THREE.Object3D.prototype.updateMatrixWorld;
   P.group.updateMatrixWorld = function (force) { riderSync(P); up.call(this, force); };
+}
+// Nanou's hair: cherry blonde, cut straight at the jaw, with a fringe down to the eyebrows and no ponytail.
+// The colour: the scanned fair hair, tinted. The same head also comes with brown hair, so wherever the two differ is hair.
+function cherryTex() {
+  const T = RIDER.tex; if (T.cherry) return T.cherry;
+  const a = T.blonde.image, w = a.width, h = a.height, px = (img) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0); return [c, g, g.getImageData(0, 0, w, h)]; };
+  const [c, g, A] = px(a), B = px(T.brown.image)[2], d = A.data, e = B.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const k = smooth(clamp((d[i] - e[i]) / (d[i] * 0.5 + 8), 0, 1)); if (k <= 0) continue;
+    const l = (d[i] * 0.35 + d[i + 1] * 0.5 + d[i + 2] * 0.15) / 255, q = Math.min(1, 0.36 + l * 0.9);      // light strands stay light, dark ones go to a deep cherry red
+    d[i] = lerp(d[i], 255 * Math.min(1, 0.3 + q * 1.2), k); d[i + 1] = lerp(d[i + 1], 255 * Math.min(1, q * 0.88 - 0.035), k); d[i + 2] = lerp(d[i + 2], 255 * Math.min(1, q * 0.61), k);
+  }
+  g.putImageData(A, 0, 0); const t = T.cherry = new THREE.CanvasTexture(c); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+// The cut: the scanned head without its ponytail, and locks combed down over it from the crown, laid on the shape of the skull
+function fringeHair() {
+  if (RIDER.fringe) return RIDER.fringe;
+  const src = RIDER.geo.head, P = src.attributes.position, uv = src.attributes.uv, ix = src.index, keep = [], tail = (i) => P.getZ(i) < -0.1 && uv.getX(i) > 0.5 && uv.getY(i) > 0.64;
+  for (let i = 0; i < ix.count; i += 3) { const a = ix.getX(i), b = ix.getX(i + 1), c = ix.getX(i + 2); const low = Math.min(P.getY(a), P.getY(b), P.getY(c)) < RIDER.headAt.y - 0.04; if (!(low ? tail(a) || tail(b) || tail(c) : tail(a) && tail(b) && tail(c))) keep.push(a, b, c); }
+  const head = src.clone(); head.setIndex(keep);
+  // how far the skin is from the middle of the head, all round (a: the way round from the front, t: down from the top)
+  const A = RIDER.headAt, K = RIDER.HEAD_K, cp = RIDER.cap, mid = new V3(0, cp.max.y - 0.088, (cp.min.z + cp.max.z) / 2), probe = new THREE.Mesh(head, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), ray = new THREE.Raycaster(), NA = 48, NT = 20, TM = 2.3, tab = [], d = new V3(), o = new V3();
+  for (let j = 0; j <= NT; j++) for (let i = 0; i < NA; i++) {
+    const a = i / NA * TAU, t = 0.02 + j / NT * TM; d.set(Math.sin(a) * Math.sin(t), Math.cos(t), Math.cos(a) * Math.sin(t)); ray.set(o.copy(mid).addScaledVector(d, 0.4), d.clone().negate());
+    const hit = ray.intersectObject(probe)[0]; tab.push(hit ? Math.max(0.05, 0.4 - hit.distance) : 0.09);
+  }
+  const at = (j, i) => tab[clamp(j, 0, NT) * NA + ((i % NA) + NA) % NA], skull = (a, t) => { const u = a / TAU * NA, v = (t - 0.02) / TM * NT, i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = clamp(v - j, 0, 1); return lerp(lerp(at(j, i), at(j, i + 1), fu), lerp(at(j + 1, i), at(j + 1, i + 1), fu), fv); };
+  const pos = [], tx = [], nor = [], idx = [], rnd = (() => { let q = 77; return (a, b) => { q = (q * 16807) % 2147483647; return a + (b - a) * q / 2147483647; }; })();
+  const browY = mid.y - 0.001, jawY = mid.y - 0.118, crown = 0.03, N = 14, M = 4, c = new V3(), e = new V3(), side = new V3(), out = new V3(), pts = [];
+  const lock = (a, endY, wid, lift, curl, sway) => {
+    pts.length = 0; let rMax = 0;
+    for (let i = 0; i <= N; i++) {
+      const u = i / N, aa = a + sway * u * u, t = crown + u * 1.62; let r = skull(aa, t) + lift * (0.55 + 0.45 * Math.min(1, u * 1.6));
+      const p = new V3(Math.sin(aa) * Math.sin(t) * r, Math.cos(t) * r, Math.cos(aa) * Math.sin(t) * r).add(mid); pts.push(p);
+    }
+    // where the head turns back under, hair hangs straight down instead of following it
+    let w = 0, q = 0; for (let i = 0; i <= N; i++) { const h = Math.hypot(pts[i].x, pts[i].z - mid.z); if (h > w) { w = h; q = i; } }
+    const line = pts.slice(0, q + 1), last = line[line.length - 1]; if (last.y > endY) { const n = Math.max(2, Math.round((last.y - endY) / 0.012)); for (let i = 1; i <= n; i++) { const k = i / n, h = 1 - curl * k * k; line.push(new V3(last.x * h, lerp(last.y, endY, k), mid.z + (last.z - mid.z) * h)); } }
+    while (line.length > 3 && line[line.length - 2].y < endY) line.pop(); const z = line[line.length - 1]; if (z.y < endY) z.lerp(line[line.length - 2], clamp((endY - z.y) / Math.max(1e-4, line[line.length - 2].y - z.y), 0, 1));
+    const cv = new THREE.CatmullRomCurve3(line), base = pos.length / 3, u0 = rnd(0.885, 0.93), L = 16;
+    for (let i = 0; i <= L; i++) {
+      const k = i / L; cv.getPointAt(k, c); cv.getTangentAt(k, e); out.set(c.x, (c.y - mid.y) * (c.y > mid.y ? 1 : 0), c.z - mid.z).normalize(); side.crossVectors(e, out).normalize(); out.crossVectors(side, e).normalize();
+      const ww = wid * (0.35 + 0.65 * Math.min(1, k * 2.4)) * (k > 0.86 ? 1 - 0.55 * ((k - 0.86) / 0.14) ** 1.6 : 1);
+      for (let m = 0; m <= M; m++) { const s = m / M * 2 - 1, b = 0.0042 * (1 - s * s); pos.push(c.x + side.x * s * ww + out.x * (b - 0.0015), c.y + side.y * s * ww + out.y * (b - 0.0015), c.z + side.z * s * ww + out.z * (b - 0.0015)); const nx = out.x + side.x * s * 0.55, ny = out.y + side.y * s * 0.55, nz = out.z + side.z * s * 0.55, nl = Math.hypot(nx, ny, nz); nor.push(nx / nl, ny / nl, nz / nl); tx.push(u0 + m / M * 0.03, 0.725 + k * 0.14); }
+    }
+    for (let i = 0; i < L; i++) for (let m = 0; m < M; m++) { const p = base + i * (M + 1) + m; idx.push(p, p + M + 1, p + 1, p + 1, p + M + 1, p + M + 2); }
+  };
+  for (const [lift, n, off] of [[0.007, 46, 0], [0.011, 46, 0.5]]) for (let i = 0; i < n; i++) {
+    let a = (i + off) / n * TAU; if (a > Math.PI) a -= TAU; const f = Math.abs(a);
+    if (f < 0.9) continue;
+    lock(a + rnd(-0.03, 0.03), jawY + rnd(-0.004, 0.006) + (f > 2.2 ? -0.006 : 0), 0.0125, lift + rnd(0, 0.002), 0.16 + rnd(0, 0.08), rnd(-0.05, 0.05));
+  }
+  for (const [lift, n] of [[0.008, 23], [0.0115, 22], [0.0145, 17]]) for (let i = 0; i < n; i++) { const a = ((i + 0.5) / n * 2 - 1) * 1.06; lock(a + rnd(-0.02, 0.02), browY + rnd(-0.003, 0.004) - 0.03 * Math.max(0, Math.abs(a) - 0.8), lift > 0.014 ? 0.008 : 0.0105, lift, 0.02, rnd(-0.07, 0.07)); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(tx, 2)); g.setIndex(idx);
+  g.translate(-A.x, -A.y, -A.z); g.scale(K, K, K);
+  return RIDER.fringe = { head, locks: g };
 }
 function riderSync(P) {
   const b = P.skin.bones, K = RIDER.K, L = RIDER.len;
@@ -3078,9 +3180,9 @@ function buildHorse(B, opts = {}) {
   const k = B.k, kw = B.kw, BL = B.bodyL ?? 1;
   // horses, ponies, the donkey, the zebra and the unicorn wear the sculpted body (see 'sculpted horse' below); its quarters
   // are as long as a real horse's, so the hind legs and the tail sit a little further back than on the tube-built animals
-  const sculpt = !!SCULPT.geo && opts.sculpt !== false && ((opts.detail ?? 1) >= 1 || opts.sculpt === true) && !B.ossicones && B.tail !== 'dragon';   // background animals ask for it by name
+  const sculpt = !!SCULPT.geo && !B.swims && opts.sculpt !== false && ((opts.detail ?? 1) >= 1 || opts.sculpt === true) && !B.ossicones && B.tail !== 'dragon';   // background animals ask for it by name
   if (sculpt) sculptInit();
-  loftDetail = opts.detail ?? 1;
+  loftDetail = B.swims ? 0.4 : opts.detail ?? 1;      // (a turtle's horse is never drawn)
   const COAT_D = new THREE.Color(B.coat).multiplyScalar(0.72);
   const POINTS = B.points;
   const pattern = B.pattern ? PATTERNS[B.pattern] : null;
@@ -3581,7 +3683,7 @@ function buildHorse(B, opts = {}) {
       sculptHorse(R);
     }
   }
-  return R;
+  return B.swims ? dressTurtle(R) : R;
 }
 
 const TAIL_REST = [1.9, -0.5, -0.4, -0.3, -0.2, -0.12, -0.08, -0.05];
@@ -3626,7 +3728,7 @@ function shellPatch(geo, z0, z1, a0, a1, off, { rows = 14, cols = 16, color = 0x
 // the two riders you can play as; their size and clothes don't depend on the horse
 const PERSONS = [
   { name: 'Mélienette', size: 1.0, jacket: 0x2a4a3a, hair: 0x4b3424, skin: 0xe2b396, bun: true, bangs: false },
-  { name: 'Nanou', size: 0.82, jacket: 0x3d7cc9, hair: 0xd8b06a, skin: 0xefc3a6, bun: false, bangs: true },
+  { name: 'Nanou', size: 0.82, jacket: 0x3d7cc9, hair: 0xe0906f, skin: 0xefc3a6, bun: false, bangs: true },
 ];
 const _Y = new V3(0, 1, 0), _d = new V3(), _a = new V3(), _b = new V3(), _c = new V3();
 function placeSeg(mesh, a, b) { mesh.position.addVectors(a, b).multiplyScalar(0.5); _d.subVectors(b, a).normalize(); mesh.quaternion.setFromUnitVectors(_Y, _d); }
@@ -3757,7 +3859,7 @@ function buildPerson(look) {
   // helmet: shell, peak, a button on top and a chin strap (one mesh)
   const helmet = part(mergeGeometries([
     new THREE.SphereGeometry(0.106, 22, 12, 0, TAU, 0, Math.PI * 0.55).rotateX(-0.18).translate(0, 0.022, 0),
-    new THREE.CylinderGeometry(0.06, 0.07, 0.012, 16, 1, false, -Math.PI / 2, Math.PI).rotateX(0.25).translate(0, 0.01, 0.075),
+    new THREE.CylinderGeometry(0.06, 0.07, 0.012, 16, 1, false, -Math.PI / 2, Math.PI).rotateX(0.25).translate(0, look.bangs ? 0.037 : 0.01, look.bangs ? 0.086 : 0.075),      // (higher over a fringe: no hair shows above it)
     new THREE.SphereGeometry(0.012, 8, 6).scale(1, 0.5, 1).translate(0, 0.127, -0.02),
     new THREE.TorusGeometry(0.094, 0.0035, 5, 20, Math.PI).rotateZ(Math.PI).rotateX(0.12).scale(0.93, 1.12, 1).translate(0, 0.0, 0.004),
   ]), helmetM, headG);
@@ -3912,6 +4014,12 @@ function aimRiding(P, R, s, g, dt, T) {
     T['t' + k][0] = -0.17 - 0.1 * post - 0.8 * Math.max(0, -bounce); T['t' + k][1] = 0.16;
   }
   T.grip[0] = T.grip[1] = 1;
+  // on a turtle's broad shell: sitting on top, feet forward and apart, holding the bar; lying forward when it swims fast under water
+  if (R.turtle) {
+    const q = R.turtle, k = q.sw * clamp(Math.abs(s.speed) / 7, 0, 1) * (s.swim?.deep ? 1 : 0.3), l = r.under = damp(r.under ?? 0, k, 3, dt);
+    T.pelvis[0] += 0.1 * l; T.torso[0] += 0.12 + 0.2 * l; T.chest[0] += 0.18 + 0.25 * l; T.head[0] -= 0.1 * l;
+    for (const sx of [1, -1]) { const n = sx > 0 ? 'L' : 'R', x = 0.36, z = 0.44 - 0.2 * l; T['f' + n].set(sx * x, (q.topAt(x * rs, R.tack.seatPos.z + z * rs) - q.sy) / rs + 0.11, z); T['k' + n].set(sx * 1.1, 1, 0.35); T['t' + n][0] = 0.25; T['t' + n][1] = 0.35; T['h' + n].set(sx * c.handBase.x, c.handBase.y, c.handBase.z); T['e' + n].set(sx * 0.8, -0.8, -0.5); }
+  }
   // something long held in the right hand (the lance: js/features/joust.js keeps saying where)
   if (r.hold?.n > 0) { r.hold.n--; T.hR.copy(r.hold.at); T.eR.set(-0.8, -0.5, -0.8); }
   return T;
@@ -4188,12 +4296,12 @@ const dust = makeParticles({ n: 500, color: 0xb7a88a, alpha: 0.28, grav: 0, drag
 const splash = makeParticles({ n: 400, color: 0xd8e6ec, alpha: 0.7, grav: 9.8, drag: 1, rise: 5, spread: 1.6, size: 0.07, grow: 0.05, life: 0.7 });
 
 // ---------------------------------------------------------------- sound (all synthesised with Web Audio)
-let actx = null, master = null, noiseBuf = null, muted = false;
+let actx = null, master = null, muffle = null, noiseBuf = null, muted = false;
 const amb = { wind: null, rain: null };
 function initAudio() {
   if (actx) { if (actx.state === 'suspended') actx.resume(); return; }
   actx = new (window.AudioContext || window.webkitAudioContext)();
-  master = actx.createGain(); master.gain.value = muted ? 0 : 0.55; master.connect(actx.destination);
+  master = actx.createGain(); master.gain.value = muted ? 0 : 0.55; master.connect(muffle = actx.createBiquadFilter()); muffle.type = 'lowpass'; muffle.frequency.value = 20000; muffle.connect(actx.destination);      // muffle: sounds are dull under water
   noiseBuf = actx.createBuffer(1, actx.sampleRate * 2, actx.sampleRate);
   const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   // looping beds: wind (rises with speed) and rain
@@ -4259,6 +4367,7 @@ function neigh(B, vol = 1, pan = 0) {
   if (!audioOk() || vol < 0.02) return;
   if (B.kind === 'Donkey') return bray(vol, pan);
   if (B.kind === 'Giraffe') return snort(B, vol);              // giraffes hardly have a voice
+  if (B.kind === 'Turtle') { noiseHit(actx.currentTime + 0.02, { type: 'bandpass', freq: 620, q: 0.8, peak: 0.22 * vol, attack: 0.12, decay: 0.5, pan }); return; }      // a slow breath out
   if (B.kind === 'Dragon') {                                   // a low rumbling roar
     const t0 = actx.currentTime + 0.03;
     noiseHit(t0, { type: 'lowpass', freq: 190, q: 3, peak: 0.6 * vol, attack: 0.18, decay: 0.9, pan });
@@ -4388,6 +4497,7 @@ const spaceHold = { down: false, t: 0, standing: false, done: false };
 const isMoving = () => Math.abs(st.speed) > 0.3 || gait !== 0 || !!st.jump || !!st.fly;
 function spacePress() {
   if (spaceHold.down) return;
+  if (H.B.swims) { Object.assign(spaceHold, { down: true, t: 0, done: true, standing: false }); return; }      // up through the water
   Object.assign(spaceHold, { down: true, t: 0, done: false, standing: !isMoving() && !st.rear && !H.B.wings });   // winged: Space always takes off
   if (!spaceHold.standing) startJump();            // moving: jump at once, timing matters
 }
@@ -4431,7 +4541,8 @@ function onBreedChanged() {
   const b = BREEDS[breedIdx];
   pickCur.innerHTML = `${swatchOf(b)}<span><b>${homeOf(breedIdx).name}</b><small>${b.name}</small></span>`;
   breedBtns.forEach((el, i) => el.classList.toggle('on', i === breedIdx));
-  const jb = document.querySelector('#touch [data-act="jump"]'); if (jb) jb.textContent = b.wings ? 'Fly' : 'Jump';
+  const jb = document.querySelector('#touch [data-act="jump"]'); if (jb) jb.textContent = b.wings ? 'Fly' : b.swims ? 'Up' : 'Jump';
+  const db = document.querySelector('#touch [data-k="x"]'); if (db) db.hidden = !b.swims;
 }
 addEventListener('keydown', (e) => {
   const k = e.key;
@@ -4517,7 +4628,7 @@ function floorH(x, z, y) {
 const altitude = (s) => s.rootY - (rockH(s.x, s.z) > -Infinity ? SEA.level - SEA.wade : groundH(s.x, s.z));
 const jumpHeight = (B, v) => lerp(0.7, 1.15, clamp(v / B.speed / 9.5, 0, 1)) * B.S * (0.7 + 0.3 * B.k);
 function startJump() {
-  if (st.jump || st.fly || st.rear || !H || onFoot() || st.stun > 0 || st.speed < -0.05) return;
+  if (st.jump || st.fly || st.rear || !H || H.B.swims || onFoot() || st.stun > 0 || st.speed < -0.05) return;
   const g = clamp(st.speed / H.B.speed / 9.5, 0, 1);            // 0 standing .. 1 full gallop
   st.jump = { state: 'prep', t: 0, y: 0, vy: 0, T: 1, h: jumpHeight(H.B, st.speed) };
 }
@@ -4602,6 +4713,17 @@ function keepOnRock(p, m) {
   const x = p.x - CASTLE.x, z = p.z - CASTLE.z, d = Math.hypot(x, z), e = rockEdge(Math.atan2(z, x)) - m;
   if (d > e && d < e + m + 6) { p.x -= x / d * (d - e); p.z -= z / d * (d - e); }
 }
+// rocks under and out of the water, for a swimmer of radius r whose middle is half a metre over s.rootY: the castle's rock (wider at its
+// foot) and everything in SEA.solids (balls; with h, a pillar that high)
+function swimSolids(s, r, y = s.rootY + 0.5) {
+  const cx = s.x - CASTLE.x, cz = s.z - CASTLE.z, cd = Math.hypot(cx, cz);
+  if (s.rootY < SEA.level + 1 && cd < 130) { const t = clamp((y - SEA.level + 9) / (CASTLE.y - SEA.level + 9), 0, 1), e = rockEdge(Math.atan2(cz, cx)) * (lerp(1.28, 1, Math.pow(t, 0.55)) + 0.02) + r + 0.6; if (cd < e) { s.x = CASTLE.x + cx / cd * e; s.z = CASTLE.z + cz / cd * e; } }
+  for (const q of SEA.solids) {
+    const R = q.r + r, dx = s.x - q.x, dz = s.z - q.z; if (dx > R || dx < -R || dz > R || dz < -R) continue;
+    const dy = y - (q.h ? clamp(y, q.y, q.y + q.h) : q.y), d = Math.hypot(dx, dy, dz); if (d >= R || d < 1e-4) continue;
+    const k = (R - d) / d; s.x += dx * k; s.z += dz * k; if (s.rootY !== undefined) s.rootY += dy * k;
+  }
+}
 function checkCollisions(dt) {
   const B = H.B, S = B.S, J = st.jump;
   if (st.rootY - groundH(st.x, st.z) > 48) return;            // far above everything
@@ -4609,9 +4731,10 @@ function checkCollisions(dt) {
   // the top of the castle's rock ends in a cliff: only wings go over it
   if (nearRock && !B.wings && st.rootY > CASTLE.y - 2) keepOnRock(st, 1.6 * S);
   // the sea: you can wade in the shallows, but only wings cross deep water (you may always turn back towards the shore)
-  if (!st.fly && deepSea(st.x, st.z) && baseH(st.x, st.z) < baseH(st.prevX, st.prevZ)) {
+  if (B.swims) swimSolids(st, 0.8);
+  else if (!st.fly && deepSea(st.x, st.z) && baseH(st.x, st.z) < baseH(st.prevX, st.prevZ)) {
     st.x = st.prevX; st.z = st.prevZ; st.speed = 0;
-    if (performance.now() - (SEA.toldT ?? -1e9) > 6000) { SEA.toldT = performance.now(); toast('The sea is too deep here: only wings can cross it', 'warn'); }
+    if (performance.now() - (SEA.toldT ?? -1e9) > 6000) { SEA.toldT = performance.now(); toast('The sea is too deep here: only wings and turtles can cross it', 'warn'); }
   }
   const fx = Math.sin(st.yaw), fz = Math.cos(st.yaw);
   const FL = st.fly, air = !!(J && J.state === 'air') || !!FL;
@@ -4694,7 +4817,7 @@ function checkCollisions(dt) {
     for (const o of offs) if (outOfBlock(b, st.x + fx * o, st.z + fz * o, r)) { st.x += _ob.dx; st.z += _ob.dz; if (!hit) hit = { wall: true, nx: _ob.nx, nz: _ob.nz }; }
   }
   // banks and other steps up are too high to walk up: they have to be jumped
-  {
+  if (!st.swim) {
     const o = st.speed >= 0 ? 0.95 * S : -0.85 * S;
     const need = floorH(st.x + fx * o, st.z + fz * o, alt) - alt;
     if (air ? need > tuck : need > 0.3 * S + 0.25) {
@@ -4722,6 +4845,7 @@ const COURSES = [
   { key: 'island', name: 'Sun Island' },    // the other country, across the strait (js/features/island.js)
   { key: 'castle', name: 'Castle' },        // the lawn before the gate of the castle in the bay (js/features/castle.js)
   { key: 'race', name: 'Volcano race' },    // the island's racetrack, round and through the volcano (js/features/race.js)
+  { key: 'reef', name: 'Coral reef' },      // under the sea south of the island, for the turtles (js/features/reef.js)
 ];
 const SKY_START = { x: STABLE.x + 60, z: STABLE.z - 7, yaw: Math.PI / 2 };   // on the grass outside the yard's gateway, facing east
 let courseIdx = 0;
@@ -4729,7 +4853,7 @@ function resetCourse(msg = 'Course reset') {
   fences.forEach(f => { resetFence(f); f.faultT = 99; f.side = 0; f.clipped = false; });
   if (player && player.mode !== 'ride') { if (!player.horse) scene.remove(player.group); seatPerson(player, H); onModeChanged(); }
   score.clears = score.faults = 0; updateScore();
-  placeAtStart(); st.speed = 0; st.jump = null; st.fly = null; st.rear = null; st.eatHay = null; st.stun = 0; st.rvx = st.rvz = 0; st.rootY = COURSES[courseIdx].key === 'space' && SPACE.start ? SPACE.start.y : groundH(st.x, st.z); setGait(0);
+  placeAtStart(); st.speed = 0; st.jump = null; st.fly = null; st.swim = null; st.rear = null; st.eatHay = null; st.stun = 0; st.rvx = st.rvz = 0; st.rootY = COURSES[courseIdx].key === 'space' && SPACE.start ? SPACE.start.y : groundH(st.x, st.z); setGait(0);
   toast(msg, 'info');
   SU.emit('reset');
 }
@@ -4740,6 +4864,7 @@ function setCourse(i) {
   document.getElementById('courseBtn').innerHTML = `Course: <b>${C.name}</b>`;
   if (C.key === 'sky' && !H.B.wings) { const u = horses.find(h => h.B.wings); if (u) switchToHorse(u.i); }   // the sky needs wings
   if (C.key === 'space' && !H.B.wings) { const u = horses.find(h => h.B.kind === 'Dragon') ?? horses.find(h => h.B.wings); if (u) switchToHorse(u.i); }
+  if (C.key === 'reef' && !H.B.swims) { const u = horses.find(h => h.B.swims === 'sea'); if (u) switchToHorse(u.i); }
   resetCourse(C.key === 'pony' && H.B.kind !== 'Pony' ? 'Pony arena · pick a pony (Tab)' : C.key === 'sky' ? `Sky course · hold ${document.body.classList.contains('touch') ? 'Fly' : 'Space'} to fly` : C.name);
 }
 // start on the track, lined up 14 m before the course's first fence
@@ -4767,6 +4892,12 @@ function placeAtStart() {
     const p = RACE.curve.getPointAt(1 - 7 / RACE.length), t = RACE.curve.getTangentAt(1 - 7 / RACE.length), yaw = Math.atan2(t.x, t.z);
     st.x = p.x + Math.cos(yaw) * 3.4; st.z = p.z - Math.sin(yaw) * 3.4; st.yaw = yaw; st.prevX = st.x; st.prevZ = st.z;
     camState.yaw = yaw; camState.pos.set(st.x - Math.sin(yaw) * 7, groundH(st.x, st.z) + 2.5, st.z - Math.cos(yaw) * 7);
+    return;
+  }
+  if (COURSES[courseIdx].key === 'reef') {
+    // at the water's edge on the island's south beach, facing the sea
+    st.x = 512; st.z = 205; st.yaw = 0; st.prevX = st.x; st.prevZ = st.z;
+    camState.yaw = 0; camState.pos.set(st.x, groundH(st.x, st.z) + 2.8, st.z - 7);
     return;
   }
   if (COURSES[courseIdx].key === 'castle') {
@@ -4813,8 +4944,9 @@ function updateRig(R, s, ctl, dt, time) {
   const k = B.k, SM = B.speed, S = B.S;
   // --- locomotion
   s.stun = Math.max(0, s.stun - dt);
-  const wet = !s.fly && inWater(s.x, s.z) && altitude(s) < 5;
-  let target = s.stun > 0 || s.rear || s.kick ? 0 : ctl.target;
+  const wet = !s.fly && !B.swims && inWater(s.x, s.z) && altitude(s) < 5;
+  const hide = !!B.swims && !s.swim && !!ctl.rearHeld && !(s.stun > 0);           // a turtle on land does not jump: it pulls itself into its shell
+  let target = s.stun > 0 || s.rear || s.kick || hide ? 0 : s.swim ? ctl.target * B.swim / SM : ctl.target;
   // rearing: rise onto the hind legs, stay up while Space is held, then come back down
   let rw = 0;
   const RR = s.rear;
@@ -4897,8 +5029,9 @@ function updateRig(R, s, ctl, dt, time) {
   if (ctl.player) checkCollisions(dt);
   J = s.jump;
   // --- height over the ground: landing, and stepping off drops
+  if (B.swims) swimStep(R, s, ctl, dt);
   const gHere = FL && FL.down ? groundH(s.x, s.z) : floorH(s.x, s.z, s.rootY);      // on the way back to Earth nothing up there catches you
-  if (FL) {
+  if (s.swim) { /* swimStep has done it */ } else if (FL) {
     if (!FL.ext) {
       s.rootY += FL.vy * dt;
       if (s.rootY <= gHere && FL.t > 0.1) {                      // touched down
@@ -4996,7 +5129,7 @@ function updateRig(R, s, ctl, dt, time) {
       L.y += (floorH(s.x + cy * lx + sy * lz, s.z - sy * lx + cy * lz, s.rootY) - s.rootY) / S;
     }
     const inStance = p < G.d;
-    if (inStance && !L.prevSt && refV > 0.25 && !FL && !(J && J.state !== 'land')) footfall(R, s, L, i, ctl, refV, wg);
+    if (inStance && !L.prevSt && refV > 0.25 && !FL && !R.turtle && !(J && J.state !== 'land')) footfall(R, s, L, i, ctl, refV, wg);
     L.prevSt = inStance;
     L.root.rotation.x = -(L.front ? 0.55 : 0.45) * L.z / k - (L.front ? 0 : 0.12 * L.y / k);
   }
@@ -5124,11 +5257,32 @@ function updateRig(R, s, ctl, dt, time) {
 
   // snort after pulling up from a fast pace
   s.fast = aSpd / SM > 3 ? 1 : s.fast;
-  if (s.fast && aSpd < 0.1) { s.fast = 0; if (ctl.vol > 0.05) snort(B, ctl.vol); }
+  if (s.fast && aSpd < 0.1) { s.fast = 0; if (ctl.vol > 0.05 && !R.turtle) snort(B, ctl.vol); }
 
+  if (R.turtle) poseTurtle(R, s, { tuck: hide }, dt, time);
   if (R.tack) updateTack(R, s, { ww, wt, wg, ph, d: G.d, jW, J, aSpd, refV, rw }, dt, time);
 }
 
+// A turtle in water too deep to walk in: s.swim = { vy, deep }. It floats with its shell half out (SEA.wade), rises while Space is
+// held, goes down while X is held, and stays at whatever depth you leave it. ext: someone else's, its height comes over the network.
+function swimStep(R, s, ctl, dt) {
+  const B = R.B, bed = baseH(s.x, s.z), top = SEA.level - SEA.wade, was = s.swim;
+  if (s.fly || bed > top - 0.03 || s.rootY > top + 1.2) { s.swim = null; return; }
+  const W = s.swim ??= { vy: 0, deep: false }, before = s.rootY; s.jump = null;
+  if (!W.ext) {
+    W.vy = damp(W.vy, s.stun > 0 ? 0 : ctl.rearHeld ? B.rise : ctl.diveHeld ? -B.rise : 0, 3, dt);
+    s.rootY += W.vy * dt;
+    const low = Math.min(top, bed + 0.12);
+    if (s.rootY < low) { s.rootY = Math.min(low, damp(s.rootY, low, 14, dt) + 0.02); W.vy = Math.max(W.vy, 0); }
+    if (s.rootY > top) { s.rootY = was ? top : damp(s.rootY, top, 6, dt); W.vy = Math.min(W.vy, 0); }
+  }
+  W.deep = s.rootY < top - 0.5;
+  // in and out through the surface, and the wake on it
+  if (ctl.vol > 0.05) {
+    const line = top - 0.7; if ((before - line) * (s.rootY - line) < 0) { _w1.set(s.x, SEA.level, s.z); splash.spawn(_w1, 26, 2); splashSound(0.9 * ctl.vol); }
+    if (!W.deep && Math.abs(s.speed) > 1) { W.t = (W.t ?? 0) + dt * Math.abs(s.speed); if (W.t > 2.2) { W.t = 0; for (const k of [-1, 1]) { _w1.set(s.x + Math.sin(s.yaw) * 0.8 + Math.cos(s.yaw) * k * 0.9, SEA.level, s.z + Math.cos(s.yaw) * 0.8 - Math.sin(s.yaw) * k * 0.9); splash.spawn(_w1, 4, 0.8); } if (ctl.player) splashSound(0.14); } }
+  }
+}
 function footfall(R, s, L, i, ctl, refV, wg) {
   L.hoof.getWorldPosition(hw);
   const strength = clamp(refV / 9.5, 0, 1), S = R.B.S;
@@ -5168,7 +5322,10 @@ function updateCamera(dt, time) {
     tgt.y + Math.sin(camPitch) * dist,
     tgt.z - Math.cos(camState.yaw) * Math.cos(camPitch) * dist);
   if (SU.camShape) SU.camShape(F, tgt, want);              // a feature may move the camera and what it looks at (the joust's shoulder view)
-  want.y = Math.max(want.y, groundH(want.x, want.z) + 0.5);
+  // with a turtle the camera goes under when your head does, and never sits astride the surface
+  const SW = F.rootY < SEA.level - (SEA.dived ? 1.35 : 1.75) && st.swim && player?.mode !== 'free';
+  if (SW !== !!SEA.dived) SEA.dived = SW;
+  if (SW) { swimSolids(want, 0.35, want.y); want.y = clamp(want.y, baseH(want.x, want.z) + 0.6, SEA.level - 0.45); } else want.y = Math.max(want.y, groundH(want.x, want.z) + 0.5, st.swim ? SEA.level + 0.55 : -1e9);
   // inside a building, keep the camera within its walls
   const reg = interiors.find(b => F.x > b.minX && F.x < b.maxX && F.z > b.minZ && F.z < b.maxZ && (b.top === undefined || (F.rootY < b.top && F.rootY > b.top - 30)));
   if (reg) {
@@ -5186,6 +5343,7 @@ function updateCamera(dt, time) {
   camState.pos.lerp(want, 1 - Math.exp(-10 * dt));
   camState.look.lerp(tgt, 1 - Math.exp(-12 * dt));
   camera.position.copy(camState.pos);
+  if (st.swim && Math.abs(camera.position.y - SEA.level) < 0.22) camera.position.y = SEA.level + (camera.position.y < SEA.level ? -0.22 : 0.22);
   if (player) player.group.visible = player.mode !== 'free' || !!SU.camShape?.busy || Math.hypot(camState.pos.x - F.x, camState.pos.y - F.base - F.h, camState.pos.z - F.z) > 0.65;   // (so close that you would see the inside of your own head)
   if (shake > 0.002) { camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; shake = damp(shake, 0, 6, dt); }
   camera.lookAt(camState.look);
@@ -5203,6 +5361,22 @@ function updateCamera(dt, time) {
   grass.userData.u.uHorse.value.set(st.x, 0, st.z);
   grass.userData.u.uTime.value = time;
   sky.position.copy(camera.position);
+  underLook(dt);
+}
+// the light under water: everything fades into blue, darker and closer the deeper the camera is. Runs after the camera has moved, so the
+// look and the water line always change in the same picture (updateEnv sets the light of the air again every frame)
+const _uw = new THREE.Color();
+function underLook(dt) {
+  const U = SEA.under = camera.position.y < SEA.level && baseH(camera.position.x, camera.position.z) < SEA.level; SEA_U.uUnder.value = U ? 1 : 0; SEA_U.uT.value = SEA.t;
+  if (muffle) { const f = U ? 620 : 20000; if (muffle.want !== f) { muffle.want = f; muffle.frequency.setTargetAtTime(f, actx.currentTime, 0.06); } }
+  photoDome.visible = !!skyPhoto.tex && !U;
+  if (!U) return;
+  if (SU.features.mountains?.group) SU.features.mountains.group.visible = false;      // (they have no haze of their own down here)
+  const d = clamp((SEA.level - camera.position.y) / 30, 0, 1), day = clamp((envCur.sunI + envCur.hemiI - 1.0) / 2.2, 0.16, 1);
+  FOG.setRGB(0.035, 0.34, 0.46).lerp(_uw.setRGB(0.006, 0.09, 0.2), Math.pow(d, 0.75)).multiplyScalar(day); scene.fog.color.copy(FOG); scene.fog.near = 2; scene.fog.far = lerp(82, 60, d);
+  sky.visible = true; sky.material.uniforms.alpha.value = 1; sky.material.uniforms.top.value.copy(FOG);
+  sun.color.lerp(_uw.setRGB(0.62, 0.95, 1), 0.7); sun.intensity *= lerp(0.95, 0.5, d); hemi.color.setRGB(0.5, 0.88, 1); hemi.groundColor.setRGB(0.25, 0.45, 0.5); hemi.intensity = lerp(1.5, 0.95, d) * day; scene.environmentIntensity *= 0.35;
+  rainFx.lines.visible = false;
 }
 
 // ---------------------------------------------------------------- stride meter: where to take off for the next fence
@@ -5238,7 +5412,7 @@ function jumpWindow(f, v) {
 }
 function updateStride() {
   let show = false;
-  if (H && st.stun <= 0 && st.speed > 1.5 && !onFoot()) {
+  if (H && st.stun <= 0 && st.speed > 1.5 && !onFoot() && !H.B.swims) {
     const fx = Math.sin(st.yaw), fz = Math.cos(st.yaw);
     let best = null, bestD = 1e9;
     for (const f of fences) {
@@ -5570,7 +5744,7 @@ const horses = BREEDS.map((B, i) => {
 const horseOf = (R) => horses.find(h => h.R === R);
 function sendHome(h) {
   const b = h.box;
-  Object.assign(h.s, { x: b.x, z: b.z, yaw: b.yaw, prevX: b.x, prevZ: b.z, speed: 0, jump: null, fly: null, rear: null, stun: 0, rvx: 0, rvz: 0, eatHay: b.hay, graze: 1, idle: 10 });
+  Object.assign(h.s, { x: b.x, z: b.z, yaw: b.yaw, prevX: b.x, prevZ: b.z, speed: 0, jump: null, fly: null, swim: null, rear: null, stun: 0, rvx: 0, rvz: 0, eatHay: b.hay, graze: 1, idle: 10 });
   h.s.rootY = groundH(b.x, b.z);
 }
 // the horses you're not on: stand, graze, and eat any hay within reach
@@ -5669,6 +5843,7 @@ function actionE() {
   }
   if (P.mode !== 'ride' && P.mode !== 'lead') return;
   if (st.fly) { toast('Land first: let go of Space to glide down', 'info'); return; }
+  if (st.swim) { toast('Swim back to a beach to get off', 'info'); return; }
   if (SPACE.k > 0) { toast('You can only get off on the ground', 'info'); return; }
   if (st.jump) { pendingAction = actionE; return; }    // mid-jump: do it as soon as you land
   if (P.mode === 'lead') for (const g of SU.guards.mount) { const msg = g(horseOf(H)); if (msg) { toast(msg, 'warn'); return; } }
@@ -5777,12 +5952,15 @@ function switchToHorse(i) {
     yaw = P.yaw; const lx = 0.32 * h.B.bodyW * h.B.S + 0.42 * P.size, lz = 0.95 * h.B.S;
     x = P.x - (Math.cos(yaw) * lx + Math.sin(yaw) * lz); z = P.z - (-Math.sin(yaw) * lx + Math.cos(yaw) * lz);
   }
-  Object.assign(h.s, { x, z, yaw, prevX: x, prevZ: z, speed: 0, jump: null, fly: null, rear: null, stun: 0, rvx: 0, rvz: 0, eatHay: null, graze: 0, idle: 0 });
+  // out at sea: an animal that neither flies nor swims is put down on the nearest beach
+  if (!h.B.wings && !h.B.swims && deepSea(x, z)) { const C = coastD(HOME, x, z) > coastD(ISLE, x, z) ? HOME : ISLE, d = Math.hypot(C.x - x, C.z - z), ux = (C.x - x) / d, uz = (C.z - z) / d; for (let i = 0; i < 700 && deepSea(x, z); i++) { x += ux; z += uz; } x += ux * 5; z += uz * 5; yaw = Math.atan2(ux, uz); }
+  Object.assign(h.s, { x, z, yaw, prevX: x, prevZ: z, speed: 0, jump: null, fly: null, swim: null, rear: null, stun: 0, rvx: 0, rvz: 0, eatHay: null, graze: 0, idle: 0 });
   h.s.rootY = floorH(x, z, prev ? (prev.s.fly || SPACE.k > 0 ? -1e3 : py) : P.y ?? -1e3);
   H = h.R; st = h.s; breedIdx = i;
   h.R.root.position.set(x, h.s.rootY, z); h.R.root.rotation.y = yaw; h.R.root.updateMatrixWorld(true);
   if (P.mode === 'ride' || P.mode === 'toRide') seatPerson(P, H); else standAtLead(P, H);
   setGait(0); onBreedChanged(); onModeChanged();
+  if (h.B.swims) toast(`${h.name} can swim: go into the sea, then hold ${document.body.classList.contains('touch') ? 'Dive' : 'X'} to dive and ${document.body.classList.contains('touch') ? 'Up' : 'Space'} to come up`, 'info');
   if (h.B.wings) toast(`${h.name} can fly: hold ${document.body.classList.contains('touch') ? 'Fly' : 'Space'} to go up, let go to glide down`, 'info');
 }
 // buttons and labels for what you can do right now
@@ -5813,7 +5991,7 @@ function playerControl() {
     const target = iz > 0 ? walk * (footInput.run ? LEAD_RUN : LEAD_WALK) : iz < 0 ? gaitSpeed(-1) * H.B.speed : 0;
     return { target, turnIn: ix, player: true, vol: 1, rearHeld: spaceHold.down };
   }
-  return { target: gaitSpeed(gait) * H.B.speed, turnIn: tIn, player: true, vol: 1, rearHeld: spaceHold.down };
+  return { target: gaitSpeed(gait) * H.B.speed, turnIn: tIn, player: true, vol: 1, rearHeld: spaceHold.down, diveHeld: !!(keys.x || keys.X) };
 }
 // on foot, the gait display just shows what you're doing
 function syncFootGait() {
@@ -5830,7 +6008,7 @@ function camFocus() {
     f.x = P.x; f.z = P.z; f.yaw = P.yaw; f.speed = P.speed; f.base = f.rootY = P.y ?? groundH(P.x, P.z); f.h = 1.25 * P.size; f.scale = 0.62;
     return f;
   }
-  f.x = st.x; f.z = st.z; f.yaw = st.yaw; f.speed = st.speed; f.base = st.fly ? st.rootY : lerp(floorH(st.x, st.z, st.rootY), st.rootY, 0.6); f.rootY = st.rootY;
+  f.x = st.x; f.z = st.z; f.yaw = st.yaw; f.speed = st.speed; f.base = st.fly || st.swim ? st.rootY : lerp(floorH(st.x, st.z, st.rootY), st.rootY, 0.6); f.rootY = st.rootY;
   f.h = (1.25 - 0.3 * st.graze) * H.B.S * (0.6 + 0.4 * H.B.k); f.scale = 0.45 + 0.55 * H.B.S;
   return f;
 }
@@ -5983,7 +6161,7 @@ Object.assign(SU, {
   scan, scatterLOD,
   gfx: Object.assign(gfx, { grass, sun, GRASS_N, herd }),     // for js/features/perf.js (quality governor, rig batching)
   util: { clamp, lerp, damp, smooth, TAU },
-  world: { groundH, colliders, walls, fences, haySpots, roofs, interiors, stallBoxes, places: PLACES, STABLE, TRAIL, COURSE, PONY_ARENA, MEADOW, SKY_START, SPACE, CASTLE, rockEdge, rockH, castleHex, floorH, decks, blocks, blockZones, JOUST, SEA, HOME, ISLE, RACE, trackD, volcanoH, seaMat: sea.material, coastD, baseH, groundPBR, groundMat, inWater, deepSea },
+  world: { groundH, colliders, walls, fences, haySpots, roofs, interiors, stallBoxes, places: PLACES, STABLE, TRAIL, COURSE, PONY_ARENA, MEADOW, SKY_START, SPACE, CASTLE, rockEdge, rockH, castleHex, floorH, decks, blocks, blockZones, JOUST, SEA, SEA_U, CAUSTIC_GLSL, REEF, bedH, swimSolids, HOME, ISLE, RACE, trackD, volcanoH, seaMat: sea.material, coastD, baseH, groundPBR, groundMat, inWater, deepSea },
   horses, BREEDS, PERSONS, courses: COURSES, buildHorse, sculptBindPose, SCULPT_BONES, SCULPT, buildPerson, newRigState, updateRig, horseOf, poseStanding, score,
   // where you are standing (on foot) or sitting (riding), in world coordinates
   personPos(out = {}) { const P = player; if (P.mode === 'free' || P.mode === 'toTake') { out.x = P.x; out.y = P.y; out.z = P.z; } else { P.group.getWorldPosition(_pp); out.x = _pp.x; out.y = st.rootY; out.z = _pp.z; } return out; },
@@ -6000,7 +6178,7 @@ Object.defineProperties(SU, {
   camTurn: { get: () => camYawOff }, camTilt: { get: () => camPitch },            // how far you have dragged the view round and up
 });
 // each feature is a module exporting init(SU); a feature that fails to load never takes the game down with it
-const FEATURES = ['ui', 'galop', 'care', 'safety', 'figures', 'pasture', 'perf', 'multi', 'chrono', 'sky', 'space', 'joust', 'island', 'mountains', 'scenery', 'castle', 'house', 'race', 'credits'];
+const FEATURES = ['ui', 'galop', 'care', 'safety', 'figures', 'pasture', 'perf', 'multi', 'chrono', 'sky', 'space', 'joust', 'island', 'mountains', 'scenery', 'castle', 'house', 'race', 'reef', 'credits'];
 SU.ready = (async () => {
   for (const name of FEATURES) {
     try { const m = await import(`./js/features/${name}.js`); if (m.init) await m.init(SU); SU.features[name] ??= true; }
