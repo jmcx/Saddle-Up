@@ -35,7 +35,7 @@ No build step, no dependencies: plain ES modules, three.js via `SU.THREE` (never
 | `SU.ready` | a promise that resolves once every feature has been initialised (`SU.emit('ready')` fires at the same time) |
 | `SU.BREEDS`, `SU.PERSONS`, `SU.buildPerson`, `SU.horseOf(R)`, `SU.camFocus()`, `SU.gait`, `SU.course` | more of the core: breed and rider configs, the entry of a rig, what the camera follows, the current gait and course key |
 | `SU.herd` | the three loose horses of the meadow `{ R, s, ... }`. `js/features/pasture` rebuilds them as light rigs and sets `SU.herdOwned = true`, which stands the core's herd update down |
-| `SU.gfx` | for the quality governor: `setPixelRatio(pr)` and `setSamples(n)` (edge smoothing; both take effect with the next picture, never leaving a blank one), `maxPixelRatio`, `animLOD` (1 = full; less pulls the stable horses' animation-LOD distances in), `grass` (its `geometry.instanceCount` is the live blade count), `GRASS_N`, `sun`, `herd` |
+| `SU.gfx` | for the quality governor: `setPixelRatio(pr)` and `setSamples(n)` (edge smoothing; both take effect with the next picture, never leaving a blank one), `maxPixelRatio`, `animLOD` (1 = full; less pulls the stable horses' animation-LOD distances in), `grass` (`userData.density(k)` draws a fraction k of it), `GRASS_N`, `sun`, `herd` |
 | `SU.perf` | `js/features/perf.js`: `level` (0 = full quality), `levels`, `fps`, `auto`, `set(level \| 'auto')`, `batchRig(R)`, `batching(on)` and `occlusion(on)` (A/B switches for debugging), `occluded` (how many rigs the occlusion test hides now) |
 
 ### Rigs, batching and occlusion
