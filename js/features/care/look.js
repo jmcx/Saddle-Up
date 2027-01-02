@@ -129,9 +129,9 @@ export function makeLook(SU) {
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
   const hm = new THREE.PointsMaterial({ map: tex, size: 0.22, transparent: true, depthWrite: false, sizeAttenuation: true });
   const hearts = new THREE.Points(hg, hm); hearts.visible = false; hearts.frustumCulled = false; SU.scene.add(hearts);
-  let heartT = 0;
+  let heartT = 0, lover = null; const from = new THREE.Vector3();      // (they stay with the horse, also on a ship that sails on)
   function burst(h) {
-    h.R.head.getWorldPosition(v);
+    lover = h.R.root; from.copy(lover.position); hearts.position.set(0, 0, 0); h.R.head.getWorldPosition(v);
     for (let i = 0; i < NH; i++) {
       hp[i * 3] = v.x + (Math.random() - 0.5) * 0.4; hp[i * 3 + 1] = v.y + 0.25 + Math.random() * 0.2; hp[i * 3 + 2] = v.z + (Math.random() - 0.5) * 0.4;
       hv[i * 3] = (Math.random() - 0.5) * 0.3; hv[i * 3 + 1] = 0.45 + Math.random() * 0.4; hv[i * 3 + 2] = (Math.random() - 0.5) * 0.3;
@@ -140,7 +140,7 @@ export function makeLook(SU) {
   }
   SU.onUpdate((dt) => {
     if (heartT <= 0) return;
-    heartT -= dt;
+    heartT -= dt; hearts.position.subVectors(lover.position, from);
     for (let i = 0; i < NH * 3; i++) hp[i] += hv[i] * dt;
     hg.attributes.position.needsUpdate = true; hm.opacity = Math.min(1, heartT / 0.6);
     if (heartT <= 0) hearts.visible = false;

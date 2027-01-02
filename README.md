@@ -148,6 +148,8 @@ A tall ship sails round and round the bay, one lap in about eleven minutes. Pres
 
 - **Landing:** fly over her with the unicorn or the dragon and let go of Space. She carries you along, and you can walk about, get off,
   go up the ramps to the wheel and ring the bell (F).
+- **The hold:** the ramp behind the main mast leads down to her stable, where six horses live: Écume, Pirate, Perle, Marin, Corail and Mousse.
+  They look up when you come. F strokes them, and F again gives them a carrot or an apple. (The giraffe is too tall to go down.)
 - **From the water:** swim up to her side with a turtle and press F to get aboard. At the rail, F takes a turtle back into the sea, and
   puts any other animal that can't fly down on the nearest beach.
 
