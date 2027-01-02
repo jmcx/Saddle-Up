@@ -27,7 +27,7 @@ export function init(SU) {
     const P = SU.player, s = SU.st, h = SU.horse; if (!P || !s || !h) return null;
     return [h.i, Math.max(0, SU.PERSONS.indexOf(P.look)), MODES.indexOf(P.mode),
       r2(s.x), r2(s.z), r3(s.yaw), r2(s.speed), s.jump && !s.jump.fall && s.jump.state !== 'land' ? r2(s.jump.h) : 0, s.rear ? 1 : 0,
-      r2(P.x), r2(P.z), r3(P.yaw), r2(P.speed), r3(nowS()), s.fly ? r2(s.rootY) + 1000 : s.swim || !s.jump && s.rootY - SU.world.groundH(s.x, s.z) > 1.5 ? -(r2(s.rootY) + 1000) : 0, r2(P.y ?? 0)];
+      r2(P.x), r2(P.z), r3(P.yaw), r2(P.speed), r3(nowS()), s.fly ? r2(s.rootY) + 1000 : s.swim || !s.jump && (SU.world.SHIP.riding || s.rootY - SU.world.groundH(s.x, s.z) > 1.5) ? -(r2(s.rootY) + 1000) : 0, r2(P.y ?? 0)];
   }
 
   // ------------------------------------------------------------------ the friends I see

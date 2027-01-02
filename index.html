@@ -549,7 +549,7 @@ function seesawTop(x, z) {
 // (never deeper than you can wade: out at sea it is the level your hooves would reach)
 function groundH(x, z) { return Math.max(baseH(x, z) + BANK.h * bankMask(x, z), seesawTop(x, z), SEA.level - SEA.wade); }
 // (y: how high you are, so that standing on a ship is not standing in the sea)
-function inWater(x, z, y = -1e9) { return Math.hypot(x - POND.x, z - POND.z) < POND.r - 1.2 || (y < SEA.level + 1 && baseH(x, z) < SEA.level - 0.12); }
+function inWater(x, z, y = -1e9) { return Math.hypot(x - POND.x, z - POND.z) < POND.r - 1.2 || (y < SEA.level + 0.3 && baseH(x, z) < SEA.level - 0.12); }
 const deepSea = (x, z) => baseH(x, z) < SEA.level - SEA.wade - 0.6;
 buildIsleMap();
 // level each flat spot at whatever height the ground had there before it
@@ -4588,7 +4588,11 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   camYawOff -= (e.clientX - lastX) * 0.006; camPitch = clamp(camPitch + (e.clientY - lastY) * 0.004, -0.05, 1.2);
   lastX = e.clientX; lastY = e.clientY; lastDrag = clock.elapsedTime;
 });
-renderer.domElement.addEventListener('wheel', (e) => { e.preventDefault(); camDist = clamp(camDist * Math.exp(e.deltaY * 0.001), 2.5, 25); }, { passive: false });
+// zoom: two fingers sliding on a trackpad or a mouse wheel, or a pinch (which browsers report as a wheel with Ctrl held, in much smaller steps)
+renderer.domElement.addEventListener('wheel', (e) => {
+  e.preventDefault(); const d = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+  camDist = clamp(camDist * Math.exp(clamp(d * (e.ctrlKey ? 0.007 : 0.0018), -0.3, 0.3)), 2.5, 25);
+}, { passive: false });
 
 // ---------------------------------------------------------------- simulation state
 let st; // the player's horse state (created once the terrain exists, see newRigState)
@@ -4612,8 +4616,8 @@ const blockZones = [{ x: CASTLE.x, z: CASTLE.z, r: 100 }];
 const byBlocks = (x, z) => { for (const q of blockZones) if ((x - q.x) * (x - q.x) + (z - q.z) * (z - q.z) < q.r * q.r) return true; return false; };
 // the tall ship in the bay (js/features/ship.js): step(dt) moves it and everyone aboard, before anything else moves; near: you are close to it;
 // riding: your animal stands on its deck; start(): a place on deck;
-// keep(s, r): holds someone who is aboard inside her rails
-const SHIP = { step: null, keep: null, near: false, riding: false, start: null, cam: null };
+// keep(s, r): holds someone who is aboard inside her rails; frame(F, want): keeps the camera inside her hold
+const SHIP = { step: null, keep: null, frame: null, near: false, riding: false, start: null, cam: null };
 // the ground under (x, z) for something at height y: a floor or a platform it is on or above, else the terrain
 function floorH(x, z, y) {
   let g = groundH(x, z);
@@ -4737,7 +4741,7 @@ function checkCollisions(dt) {
   if (nearRock && !B.wings && st.rootY > CASTLE.y - 2) keepOnRock(st, 1.6 * S);
   // the sea: you can wade in the shallows, but only wings cross deep water (you may always turn back towards the shore)
   if (B.swims) swimSolids(st, 0.8);
-  else if (!st.fly && st.rootY < SEA.level + 1 && deepSea(st.x, st.z) && baseH(st.x, st.z) < baseH(st.prevX, st.prevZ)) {
+  else if (!st.fly && st.rootY < SEA.level + 0.3 && deepSea(st.x, st.z) && baseH(st.x, st.z) < baseH(st.prevX, st.prevZ)) {
     st.x = st.prevX; st.z = st.prevZ; st.speed = 0;
     if (performance.now() - (SEA.toldT ?? -1e9) > 6000) { SEA.toldT = performance.now(); toast('The sea is too deep here: only wings and turtles can cross it', 'warn'); }
   }
@@ -5352,6 +5356,7 @@ function updateCamera(dt, time) {
     if (k < 1) want.lerpVectors(tgt, want, k);
     if (foot && k < 0.36) { const q = 0.36 - k; want.y += q * 1.1; tgt.x += Math.sin(camState.yaw) * q * 7; tgt.z += Math.cos(camState.yaw) * q * 7; tgt.y += q * 0.5; }   // your back is against a wall: look ahead, over your shoulder
   }
+  SHIP.frame?.(F, want);
   camState.pos.lerp(want, 1 - Math.exp(-10 * dt));
   camState.look.lerp(tgt, 1 - Math.exp(-12 * dt));
   camera.position.copy(camState.pos);
@@ -5929,7 +5934,7 @@ function updatePerson(dt, time) {
 // on foot you can't walk through walls, trees, fences or horses
 function collidePerson(P) {
   const r = 0.25 * P.size;
-  if ((P.y ?? 0) < SEA.level + 1 && deepSea(P.x, P.z)) {                                      // too deep to walk: back up the slope of the sea bed
+  if ((P.y ?? 0) < SEA.level + 0.3 && deepSea(P.x, P.z)) {                                      // too deep to walk: back up the slope of the sea bed
     const gx = baseH(P.x + 0.5, P.z) - baseH(P.x - 0.5, P.z), gz = baseH(P.x, P.z + 0.5) - baseH(P.x, P.z - 0.5), g = Math.hypot(gx, gz) || 1;
     P.x += gx / g * 0.25; P.z += gz / g * 0.25;
   }
@@ -5971,7 +5976,7 @@ function switchToHorse(i) {
     x = P.x - (Math.cos(yaw) * lx + Math.sin(yaw) * lz); z = P.z - (-Math.sin(yaw) * lx + Math.cos(yaw) * lz);
   }
   // out at sea: an animal that neither flies nor swims is put down on the nearest beach
-  if (!h.B.wings && !h.B.swims && deepSea(x, z) && !(floorH(x, z, prev ? py : P.y ?? -1e3) > SEA.level + 1)) ({ x, z, yaw } = toBeach(x, z));
+  if (!h.B.wings && !h.B.swims && deepSea(x, z) && !(floorH(x, z, prev ? py : P.y ?? -1e3) > SEA.level + 0.3)) ({ x, z, yaw } = toBeach(x, z));
   Object.assign(h.s, { x, z, yaw, prevX: x, prevZ: z, speed: 0, jump: null, fly: null, swim: null, rear: null, stun: 0, rvx: 0, rvz: 0, eatHay: null, graze: 0, idle: 0 });
   h.s.rootY = floorH(x, z, prev ? (prev.s.fly || SPACE.k > 0 ? -1e3 : py) : P.y ?? -1e3);
   H = h.R; st = h.s; breedIdx = i;
