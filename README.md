@@ -37,7 +37,7 @@ Then go to http://localhost:8765.
 | T | Time of day: dawn, day, golden hour, dusk |
 | Y | Pick the weather: clear, cloudy, rain, fog (switches to manual weather) |
 | U | Auto weather on/off |
-| C | Change course: show-jumping arena, pony arena, cross-country, stable yard, trail course, sky course, space course, jousting lists, Sun Island, volcano race, coral reef |
+| C | Change course: show-jumping arena, pony arena, cross-country, stable yard, trail course, sky course, space course, jousting lists, Sun Island, volcano race, coral reef, tall ship |
 | R | Reset the course and score |
 | M | Sound on/off |
 | Drag / scroll | Orbit and zoom the camera |
@@ -141,6 +141,15 @@ list, or press C until you reach **Coral reef** to start on Azur at the water's 
   the temple of the great turtle, the giant kelp forest and the blue hole with its crystals.
 - **Twelve pearls** in giant clams. Find them all and the stone turtle wakes, and your turtles wear a string of pearls. What you
   have found is kept for next time.
+
+## The tall ship
+
+A tall ship sails round and round the bay, one lap in about eleven minutes. Press C until you reach **Tall ship** to start on her deck.
+
+- **Landing:** fly over her with the unicorn or the dragon and let go of Space. She carries you along, and you can walk about, get off,
+  go up the ramps to the wheel and ring the bell (F).
+- **From the water:** swim up to her side with a turtle and press F to get aboard. At the rail, F takes a turtle back into the sea, and
+  puts any other animal that can't fly down on the nearest beach.
 
 ## Jousting
 

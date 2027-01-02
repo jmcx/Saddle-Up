@@ -548,7 +548,8 @@ function seesawTop(x, z) {
 }
 // (never deeper than you can wade: out at sea it is the level your hooves would reach)
 function groundH(x, z) { return Math.max(baseH(x, z) + BANK.h * bankMask(x, z), seesawTop(x, z), SEA.level - SEA.wade); }
-function inWater(x, z) { return Math.hypot(x - POND.x, z - POND.z) < POND.r - 1.2 || baseH(x, z) < SEA.level - 0.12; }
+// (y: how high you are, so that standing on a ship is not standing in the sea)
+function inWater(x, z, y = -1e9) { return Math.hypot(x - POND.x, z - POND.z) < POND.r - 1.2 || (y < SEA.level + 1 && baseH(x, z) < SEA.level - 0.12); }
 const deepSea = (x, z) => baseH(x, z) < SEA.level - SEA.wade - 0.6;
 buildIsleMap();
 // level each flat spot at whatever height the ground had there before it
@@ -4604,11 +4605,15 @@ const FLY_MAX = SPACE.top;                        // how high above the ground a
 // from above or step up no more than a stair; from below you walk underneath.
 const decks = [];
 // solid things with a height: boxes turned any way, { x, z, ux, uz (unit vector along it), hl, hd (half its length and depth), y0, y1 (world
-// heights), low (the camera looks over it), hooves (it only stops animals: a house door), pad (how near the camera may come) }, and round towers among the colliders ({ type: 'tower', y, h, cone: how high its roof is })
+// heights), low (the camera looks over it), hooves (it only stops animals: a house door), quiet (bumping into it is no crash), pad (how near the camera may come) }, and round towers among the colliders ({ type: 'tower', y, h, cone: how high its roof is })
 const blocks = [];
 // where there are blocks: circles { x, z, r }. Anywhere else nobody has to look through the list
 const blockZones = [{ x: CASTLE.x, z: CASTLE.z, r: 100 }];
 const byBlocks = (x, z) => { for (const q of blockZones) if ((x - q.x) * (x - q.x) + (z - q.z) * (z - q.z) < q.r * q.r) return true; return false; };
+// the tall ship in the bay (js/features/ship.js): step(dt) moves it and everyone aboard, before anything else moves; near: you are close to it;
+// riding: your animal stands on its deck; start(): a place on deck;
+// keep(s, r): holds someone who is aboard inside her rails
+const SHIP = { step: null, keep: null, near: false, riding: false, start: null, cam: null };
 // the ground under (x, z) for something at height y: a floor or a platform it is on or above, else the terrain
 function floorH(x, z, y) {
   let g = groundH(x, z);
@@ -4732,7 +4737,7 @@ function checkCollisions(dt) {
   if (nearRock && !B.wings && st.rootY > CASTLE.y - 2) keepOnRock(st, 1.6 * S);
   // the sea: you can wade in the shallows, but only wings cross deep water (you may always turn back towards the shore)
   if (B.swims) swimSolids(st, 0.8);
-  else if (!st.fly && deepSea(st.x, st.z) && baseH(st.x, st.z) < baseH(st.prevX, st.prevZ)) {
+  else if (!st.fly && st.rootY < SEA.level + 1 && deepSea(st.x, st.z) && baseH(st.x, st.z) < baseH(st.prevX, st.prevZ)) {
     st.x = st.prevX; st.z = st.prevZ; st.speed = 0;
     if (performance.now() - (SEA.toldT ?? -1e9) > 6000) { SEA.toldT = performance.now(); toast('The sea is too deep here: only wings and turtles can cross it', 'warn'); }
   }
@@ -4814,7 +4819,7 @@ function checkCollisions(dt) {
   }
   if (byBlocks(st.x, st.z)) for (const b of blocks) {
     if (b.y1 <= alt + (air ? 0.1 : 0.5) || b.y0 >= alt + 1.9 * S || Math.abs(st.x - b.x) > b.hl + b.hd + 3 || Math.abs(st.z - b.z) > b.hl + b.hd + 3) continue;
-    for (const o of offs) if (outOfBlock(b, st.x + fx * o, st.z + fz * o, r)) { st.x += _ob.dx; st.z += _ob.dz; if (!hit) hit = { wall: true, nx: _ob.nx, nz: _ob.nz }; }
+    for (const o of offs) if (outOfBlock(b, st.x + fx * o, st.z + fz * o, r)) { st.x += _ob.dx; st.z += _ob.dz; if (!hit && !b.quiet) hit = { wall: true, nx: _ob.nx, nz: _ob.nz }; }
   }
   // banks and other steps up are too high to walk up: they have to be jumped
   if (!st.swim) {
@@ -4823,7 +4828,7 @@ function checkCollisions(dt) {
     if (air ? need > tuck : need > 0.3 * S + 0.25) {
       const onSeesaw = seesawTop(st.x + fx * o, st.z + fz * o) > -Infinity;
       st.x = st.prevX; st.z = st.prevZ;
-      if (!hit) hit = { bank: true, seesaw: onSeesaw, nx: -fx * Math.sign(o), nz: -fz * Math.sign(o) };
+      if (!hit && !SHIP.riding) hit = { bank: true, seesaw: onSeesaw, nx: -fx * Math.sign(o), nz: -fz * Math.sign(o) };
     }
   }
   if (hit && st.stun <= 0) {
@@ -4846,6 +4851,7 @@ const COURSES = [
   { key: 'castle', name: 'Castle' },        // the lawn before the gate of the castle in the bay (js/features/castle.js)
   { key: 'race', name: 'Volcano race' },    // the island's racetrack, round and through the volcano (js/features/race.js)
   { key: 'reef', name: 'Coral reef' },      // under the sea south of the island, for the turtles (js/features/reef.js)
+  { key: 'ship', name: 'Tall ship' },       // on the deck of the ship that sails round the bay (js/features/ship.js)
 ];
 const SKY_START = { x: STABLE.x + 60, z: STABLE.z - 7, yaw: Math.PI / 2 };   // on the grass outside the yard's gateway, facing east
 let courseIdx = 0;
@@ -4853,7 +4859,7 @@ function resetCourse(msg = 'Course reset') {
   fences.forEach(f => { resetFence(f); f.faultT = 99; f.side = 0; f.clipped = false; });
   if (player && player.mode !== 'ride') { if (!player.horse) scene.remove(player.group); seatPerson(player, H); onModeChanged(); }
   score.clears = score.faults = 0; updateScore();
-  placeAtStart(); st.speed = 0; st.jump = null; st.fly = null; st.swim = null; st.rear = null; st.eatHay = null; st.stun = 0; st.rvx = st.rvz = 0; st.rootY = COURSES[courseIdx].key === 'space' && SPACE.start ? SPACE.start.y : groundH(st.x, st.z); setGait(0);
+  placeAtStart(); st.speed = 0; st.jump = null; st.fly = null; st.swim = null; st.rear = null; st.eatHay = null; st.stun = 0; st.rvx = st.rvz = 0; st.rootY = COURSES[courseIdx].key === 'space' && SPACE.start ? SPACE.start.y : COURSES[courseIdx].key === 'ship' && SHIP.start ? SHIP.start().y : groundH(st.x, st.z); setGait(0);
   toast(msg, 'info');
   SU.emit('reset');
 }
@@ -4892,6 +4898,12 @@ function placeAtStart() {
     const p = RACE.curve.getPointAt(1 - 7 / RACE.length), t = RACE.curve.getTangentAt(1 - 7 / RACE.length), yaw = Math.atan2(t.x, t.z);
     st.x = p.x + Math.cos(yaw) * 3.4; st.z = p.z - Math.sin(yaw) * 3.4; st.yaw = yaw; st.prevX = st.x; st.prevZ = st.z;
     camState.yaw = yaw; camState.pos.set(st.x - Math.sin(yaw) * 7, groundH(st.x, st.z) + 2.5, st.z - Math.cos(yaw) * 7);
+    return;
+  }
+  if (COURSES[courseIdx].key === 'ship' && SHIP.start) {
+    const p = SHIP.start();
+    st.x = p.x; st.z = p.z; st.yaw = p.yaw; st.prevX = st.x; st.prevZ = st.z;
+    camState.yaw = p.yaw; camState.pos.set(st.x - Math.sin(p.yaw) * 7, p.y + 3, st.z - Math.cos(p.yaw) * 7);
     return;
   }
   if (COURSES[courseIdx].key === 'reef') {
@@ -4944,7 +4956,7 @@ function updateRig(R, s, ctl, dt, time) {
   const k = B.k, SM = B.speed, S = B.S;
   // --- locomotion
   s.stun = Math.max(0, s.stun - dt);
-  const wet = !s.fly && !B.swims && inWater(s.x, s.z) && altitude(s) < 5;
+  const wet = !s.fly && !B.swims && inWater(s.x, s.z, s.rootY) && altitude(s) < 5;
   const hide = !!B.swims && !s.swim && !!ctl.rearHeld && !(s.stun > 0);           // a turtle on land does not jump: it pulls itself into its shell
   let target = s.stun > 0 || s.rear || s.kick || hide ? 0 : s.swim ? ctl.target * B.swim / SM : ctl.target;
   // rearing: rise onto the hind legs, stay up while Space is held, then come back down
@@ -5020,13 +5032,13 @@ function updateRig(R, s, ctl, dt, time) {
     jPitch = FL.pitch; jNeck = -0.08 + FL.pitch * 0.3; jW = 0.7; jTail = 0.3; jCrouch = 0;
   }
   // over open water a sea wind carries a flying animal along, so the crossing is short
-  if (ctl.player) s.seaK = damp(s.seaK ?? 0, FL && s.speed > 1 && deepSea(s.x, s.z) ? 1 : 0, 1.6, dt);
+  if (ctl.player) s.seaK = damp(s.seaK ?? 0, FL && s.speed > 1 && !SHIP.near && deepSea(s.x, s.z) ? 1 : 0, 1.6, dt);
   const moveSpeed = (s.stun > 0 ? 0 : J && J.state !== 'land' ? Math.max(s.speed, 2.4 * SM) : s.speed) * (1 + 1.1 * (s.seaK ?? 0));
   s.prevX = s.x; s.prevZ = s.z;
   s.x += Math.sin(s.yaw) * moveSpeed * dt + s.rvx * dt;
   s.z += Math.cos(s.yaw) * moveSpeed * dt + s.rvz * dt;
   s.rvx *= Math.exp(-3.5 * dt); s.rvz *= Math.exp(-3.5 * dt);
-  if (ctl.player) checkCollisions(dt);
+  if (ctl.player) { checkCollisions(dt); SHIP.keep?.(s, 0.25); }
   J = s.jump;
   // --- height over the ground: landing, and stepping off drops
   if (B.swims) swimStep(R, s, ctl, dt);
@@ -5047,8 +5059,8 @@ function updateRig(R, s, ctl, dt, time) {
       const hard = clamp(J.h * 0.5 + Math.max(0, drop) * 0.6, 0.3, 1.4);
       if (ctl.player) {
         hoofThud(0.8 + 0.4 * S);
-        legs.forEach(L => { L.hoof.getWorldPosition(hw); if (inWater(hw.x, hw.z)) splash.spawn(hw, 10, 1.4); else dust.spawn(hw, 5, (0.6 + hard * 0.5) * S); });
-        if (inWater(s.x, s.z)) splashSound(1);
+        legs.forEach(L => { L.hoof.getWorldPosition(hw); if (inWater(hw.x, hw.z, s.rootY)) splash.spawn(hw, 10, 1.4); else dust.spawn(hw, 5, (0.6 + hard * 0.5) * S); });
+        if (inWater(s.x, s.z, s.rootY)) splashSound(1);
       }
     } else s.rootY = alt;
   } else if (!J && B.wings && s.rootY - gHere > 4) {
@@ -5286,12 +5298,12 @@ function swimStep(R, s, ctl, dt) {
 function footfall(R, s, L, i, ctl, refV, wg) {
   L.hoof.getWorldPosition(hw);
   const strength = clamp(refV / 9.5, 0, 1), S = R.B.S;
-  const wet = inWater(hw.x, hw.z);
+  const wet = inWater(hw.x, hw.z, s.rootY), afloat = !wet && baseH(hw.x, hw.z) < SEA.level;       // afloat: on the ship's deck, no dust and no prints
   if (wet) { if (ctl.player) { splash.spawn(hw, Math.round(3 + strength * 8), 0.8 + strength); splashSound(0.4 + strength * 0.6); } return; }
-  if (refV > 2.5) dust.spawn(hw, Math.round(2 + strength * 6), (0.4 + strength) * S);
+  if (refV > 2.5 && !afloat) dust.spawn(hw, Math.round(2 + strength * 6), (0.4 + strength) * S);
   hoofSound((0.25 + strength * 0.75) * (0.55 + 0.45 * S) * ctl.vol, i % 2 === 0 ? -0.25 : 0.25);
   if (ctl.player) {
-    addHoofprint(hw.x, hw.z, s.yaw, S);
+    if (!afloat) addHoofprint(hw.x, hw.z, s.yaw, S);
     if (wg > 0.5 && i === 0) breathHuff(R.B);
   }
 }
@@ -5307,7 +5319,7 @@ function inStone(a, b, k) {
   }
   return false;
 }
-const camState = { yaw: 0, pos: new V3(0, 2.5, -7), look: new V3() };
+const camState = SHIP.cam = { yaw: 0, pos: new V3(0, 2.5, -7), look: new V3() };
 const _ct = new V3(), _cw = new V3(), _cf = new V3(), _sr = new V3(), _su = new V3();       // reused every frame
 function updateCamera(dt, time) {
   const F = camFocus();
@@ -5896,7 +5908,7 @@ function updatePerson(dt, time) {
     P.turn = damp(P.turn, ix, 10, dt);
     P.yaw += P.turn * (Math.abs(P.speed) > 2 ? 1.8 : 2.4) * dt;
     P.x += Math.sin(P.yaw) * P.speed * dt; P.z += Math.cos(P.yaw) * P.speed * dt;
-    collidePerson(P);
+    collidePerson(P); SHIP.keep?.(P, 0.2);
     placeFree(P);
     const T = aimStanding(P, P.speed, dt, null, P.aims); if (SU.footPose) SU.footPose(P, T, dt);      // (a feature may put something in your hands)
     solvePose(P, T, dt);
@@ -5917,7 +5929,7 @@ function updatePerson(dt, time) {
 // on foot you can't walk through walls, trees, fences or horses
 function collidePerson(P) {
   const r = 0.25 * P.size;
-  if (deepSea(P.x, P.z)) {                                      // too deep to walk: back up the slope of the sea bed
+  if ((P.y ?? 0) < SEA.level + 1 && deepSea(P.x, P.z)) {                                      // too deep to walk: back up the slope of the sea bed
     const gx = baseH(P.x + 0.5, P.z) - baseH(P.x - 0.5, P.z), gz = baseH(P.x, P.z + 0.5) - baseH(P.x, P.z - 0.5), g = Math.hypot(gx, gz) || 1;
     P.x += gx / g * 0.25; P.z += gz / g * 0.25;
   }
@@ -5940,6 +5952,12 @@ function collidePerson(P) {
     if (Math.abs(lx) < f.L && Math.abs(lz) < f.D + r) { const sg = lz >= 0 ? 1 : -1, pen = f.D + r - Math.abs(lz); P.x += f.az.x * sg * pen; P.z += f.az.z * sg * pen; }
   }
 }
+// the nearest beach to a place at sea, looking inland
+function toBeach(x, z) {
+  const C = coastD(HOME, x, z) > coastD(ISLE, x, z) ? HOME : ISLE, d = Math.hypot(C.x - x, C.z - z), ux = (C.x - x) / d, uz = (C.z - z) / d;
+  for (let i = 0; i < 700 && deepSea(x, z); i++) { x += ux; z += uz; }
+  return { x: x + ux * 5, z: z + uz * 5, yaw: Math.atan2(ux, uz) };
+}
 // switch straight to another animal (the picker, Tab, 1–8): the one you were with goes back to its box
 function switchToHorse(i) {
   const h = horses[i], P = player;
@@ -5953,7 +5971,7 @@ function switchToHorse(i) {
     x = P.x - (Math.cos(yaw) * lx + Math.sin(yaw) * lz); z = P.z - (-Math.sin(yaw) * lx + Math.cos(yaw) * lz);
   }
   // out at sea: an animal that neither flies nor swims is put down on the nearest beach
-  if (!h.B.wings && !h.B.swims && deepSea(x, z)) { const C = coastD(HOME, x, z) > coastD(ISLE, x, z) ? HOME : ISLE, d = Math.hypot(C.x - x, C.z - z), ux = (C.x - x) / d, uz = (C.z - z) / d; for (let i = 0; i < 700 && deepSea(x, z); i++) { x += ux; z += uz; } x += ux * 5; z += uz * 5; yaw = Math.atan2(ux, uz); }
+  if (!h.B.wings && !h.B.swims && deepSea(x, z) && !(floorH(x, z, prev ? py : P.y ?? -1e3) > SEA.level + 1)) ({ x, z, yaw } = toBeach(x, z));
   Object.assign(h.s, { x, z, yaw, prevX: x, prevZ: z, speed: 0, jump: null, fly: null, swim: null, rear: null, stun: 0, rvx: 0, rvz: 0, eatHay: null, graze: 0, idle: 0 });
   h.s.rootY = floorH(x, z, prev ? (prev.s.fly || SPACE.k > 0 ? -1e3 : py) : P.y ?? -1e3);
   H = h.R; st = h.s; breedIdx = i;
@@ -5991,7 +6009,7 @@ function playerControl() {
     const target = iz > 0 ? walk * (footInput.run ? LEAD_RUN : LEAD_WALK) : iz < 0 ? gaitSpeed(-1) * H.B.speed : 0;
     return { target, turnIn: ix, player: true, vol: 1, rearHeld: spaceHold.down };
   }
-  return { target: gaitSpeed(gait) * H.B.speed, turnIn: tIn, player: true, vol: 1, rearHeld: spaceHold.down, diveHeld: !!(keys.x || keys.X) };
+  return { target: SHIP.riding ? Math.min(gaitSpeed(gait) * H.B.speed, 3.5) : gaitSpeed(gait) * H.B.speed, turnIn: tIn, player: true, vol: 1, rearHeld: spaceHold.down, diveHeld: !!(keys.x || keys.X) };
 }
 // on foot, the gait display just shows what you're doing
 function syncFootGait() {
@@ -6089,6 +6107,7 @@ updateScore();
 placeAtStart();
 st.rootY = groundH(st.x, st.z);
 function stepWorld(dt, time) {
+  SHIP.step?.(dt);
   updateSpaceHold(dt);
   if (pendingAction && !st.jump) { const a = pendingAction; pendingAction = null; a(); }
   if (player.horse) updatePlayerEating(); else autoEat(horseOf(H));
@@ -6161,7 +6180,7 @@ Object.assign(SU, {
   scan, scatterLOD,
   gfx: Object.assign(gfx, { grass, sun, GRASS_N, herd }),     // for js/features/perf.js (quality governor, rig batching)
   util: { clamp, lerp, damp, smooth, TAU },
-  world: { groundH, colliders, walls, fences, haySpots, roofs, interiors, stallBoxes, places: PLACES, STABLE, TRAIL, COURSE, PONY_ARENA, MEADOW, SKY_START, SPACE, CASTLE, rockEdge, rockH, castleHex, floorH, decks, blocks, blockZones, JOUST, SEA, SEA_U, CAUSTIC_GLSL, REEF, bedH, swimSolids, HOME, ISLE, RACE, trackD, volcanoH, seaMat: sea.material, coastD, baseH, groundPBR, groundMat, inWater, deepSea },
+  world: { groundH, colliders, walls, fences, haySpots, roofs, interiors, stallBoxes, places: PLACES, STABLE, TRAIL, COURSE, PONY_ARENA, MEADOW, SKY_START, SPACE, SHIP, toBeach, CASTLE, rockEdge, rockH, castleHex, floorH, decks, blocks, blockZones, JOUST, SEA, SEA_U, CAUSTIC_GLSL, REEF, bedH, swimSolids, HOME, ISLE, RACE, trackD, volcanoH, seaMat: sea.material, coastD, baseH, groundPBR, groundMat, inWater, deepSea },
   horses, BREEDS, PERSONS, courses: COURSES, buildHorse, sculptBindPose, SCULPT_BONES, SCULPT, buildPerson, newRigState, updateRig, horseOf, poseStanding, score,
   // where you are standing (on foot) or sitting (riding), in world coordinates
   personPos(out = {}) { const P = player; if (P.mode === 'free' || P.mode === 'toTake') { out.x = P.x; out.y = P.y; out.z = P.z; } else { P.group.getWorldPosition(_pp); out.x = _pp.x; out.y = st.rootY; out.z = _pp.z; } return out; },
@@ -6178,7 +6197,7 @@ Object.defineProperties(SU, {
   camTurn: { get: () => camYawOff }, camTilt: { get: () => camPitch },            // how far you have dragged the view round and up
 });
 // each feature is a module exporting init(SU); a feature that fails to load never takes the game down with it
-const FEATURES = ['ui', 'galop', 'care', 'safety', 'figures', 'pasture', 'perf', 'multi', 'chrono', 'sky', 'space', 'joust', 'island', 'mountains', 'scenery', 'castle', 'house', 'race', 'reef', 'credits'];
+const FEATURES = ['ui', 'galop', 'care', 'safety', 'figures', 'pasture', 'perf', 'multi', 'chrono', 'sky', 'space', 'joust', 'island', 'mountains', 'scenery', 'ship', 'castle', 'house', 'race', 'reef', 'credits'];
 SU.ready = (async () => {
   for (const name of FEATURES) {
     try { const m = await import(`./js/features/${name}.js`); if (m.init) await m.init(SU); SU.features[name] ??= true; }

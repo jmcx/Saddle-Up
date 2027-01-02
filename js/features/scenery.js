@@ -1,4 +1,4 @@
-// What makes the bay an adventure: the volcano's lava, smoke and eruptions, the castle's rock, sea stacks and a rock arch, hot-air balloons, a tall ship under sail, and clouds that hang on the mountains.
+// What makes the bay an adventure: the volcano's lava, smoke and eruptions, the castle's rock, sea stacks and a rock arch, hot-air balloons, and clouds that hang on the mountains.
 export function init(SU) {
   const { THREE, scene, camera, mergeGeometries, util: { clamp, lerp, TAU } } = SU, W = SU.world, I = W.ISLE, SEA = W.SEA.level;
   const V3 = THREE.Vector3, v = new V3(), q = new THREE.Quaternion(), sc = new V3(), m4 = new THREE.Matrix4(), col = new THREE.Color(), UP = new V3(0, 1, 0);
@@ -158,26 +158,6 @@ export function init(SU) {
   const BC = [0xff3b30, 0xffb300, 0x2f8fff, 0x36c26a, 0xb35cff, 0xff6fae], BL = BC.map((c, i) => { balloons.setColorAt(i, col.set(c)); return { a: rnd(TAU), r: rnd(70, 190), cx: [20, 250, 420, 240, 560, -140][i], cz: [150, -190, 190, 210, -210, -210][i], y: rnd(46, 105), w: rnd(0.006, 0.013) * (i % 2 ? 1 : -1) }; });
   balloons.frustumCulled = baskets.frustumCulled = false; scene.add(balloons, baskets);
 
-  // ------------------------------------------------------------------ a tall ship, sailing round the bay (x is forwards)
-  const ship = (() => {
-    const P = [], wood = 0x6a4226, hull = new THREE.BoxGeometry(30, 5.5, 8, 24, 5, 1), p = hull.attributes.position;
-    for (let i = 0; i < p.count; i++) { const u = p.getX(i) / 15, t = p.getY(i) / 5.5 + 0.5, w = (1 - Math.pow(Math.abs(u), u > 0 ? 2.6 : 5) * (u > 0 ? 0.97 : 0.35)) * lerp(0.5, 1, Math.sqrt(t)); p.setXYZ(i, p.getX(i) * (u > 0 ? lerp(0.86, 1.08, t) : lerp(0.94, 1.02, t)), p.getY(i) + 1.7 * u * u * t, p.getZ(i) * w); }
-    hull.computeVertexNormals(); P.push(paint(hull, wood, (x, y) => y > 1.1 && y < 2.0 ? 2.6 : 1));
-    P.push(paint(at(box(6.5, 2.6, 6), -11.5, 4.4, 0), 0x7a4e2c), paint(at(box(7, 0.25, 6.5), -11.5, 5.8, 0), 0xc9a25e), paint(at(cyl(0.14, 0.24, 11, 7), 19.5, 5.9, 0, 0, 0, -1.2), 0x54361e));
-    for (const [x, h, n] of [[9.5, 20, 3], [0.5, 24, 3], [-8.5, 17, 2]]) {
-      P.push(paint(at(cyl(0.16, 0.34, h, 8), x, 2 + h / 2, 0), 0x54361e), paint(at(box(1.8, 0.7, 0.05), x - 0.9, 2.3 + h, 0), 0xd63a2e));
-      for (let k = 0; k < n; k++) {
-        const w = 13.5 - k * 2.6, sh = (h - 3.5) / n * 0.92, y = 4.6 + (k + 0.5) * (h - 3.5) / n, g = new THREE.PlaneGeometry(w, sh, 10, 6), q0 = g.attributes.position;
-        for (let i = 0; i < q0.count; i++) { const a = q0.getX(i) / w * 2, b = q0.getY(i) / sh * 2; q0.setXYZ(i, x + 0.5 + 2.1 * (1 - a * a * 0.8) * (1 - b * b * 0.75), y + q0.getY(i), q0.getX(i) * (1 - 0.07 * (b + 1))); }
-        g.computeVertexNormals(); P.push(paint(g, 0xf3e8cf, (_, yy, zz) => 0.94 + 0.06 * Math.sin(zz * 2.4)), paint(at(cyl(0.1, 0.1, w + 0.8, 6), x + 0.3, y + sh / 2, 0, 0, Math.PI / 2), 0x54361e));
-      }
-    }
-    const jib = new THREE.BufferGeometry(); jib.setAttribute('position', new THREE.Float32BufferAttribute([10.5, 19, 0, 23.5, 7.6, 0, 11.5, 5, 0.8], 3)); jib.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 2)); jib.computeVertexNormals(); P.push(paint(jib, 0xf3e8cf));
-    const m = add(P, painted); m.rotation.order = 'YXZ'; return m;
-  })();
-  const route = new THREE.CatmullRomCurve3([[262, 120], [250, 30], [262, -90], [250, -175], [380, -345], [590, -330], [770, -190], [800, 60], [720, 300], [500, 350], [330, 300]].map(([x, z]) => new V3(x, 0, z)), true, 'centripetal');
-  const RL = route.getLength(), sp = new V3(), sd = new V3();
-
   // ------------------------------------------------------------------ every frame
   let nextBoom = 75;
   SU.onUpdate((dt, time) => {
@@ -188,8 +168,6 @@ export function init(SU) {
     if ((nextBoom -= dt) < 0) { nextBoom = 80 + Math.random() * 70; erupt(Math.hypot(SU.st.x - VX, SU.st.z - VZ) < 420); }
     BL.forEach((b, i) => { const a = b.a + time * b.w, x = b.cx + Math.cos(a) * b.r, z = b.cz + Math.sin(a) * b.r, y = b.y + 4 * Math.sin(time * 0.11 + i * 2); m4.compose(v.set(x, y, z), q.setFromAxisAngle(UP, time * 0.03 + i), sc.set(1, 1, 1)); balloons.setMatrixAt(i, m4); baskets.setMatrixAt(i, m4); });
     balloons.instanceMatrix.needsUpdate = baskets.instanceMatrix.needsUpdate = true;
-    const u = (time * 3.2 / RL) % 1; route.getPointAt(u, sp); route.getTangentAt(u, sd);
-    ship.position.set(sp.x, SEA + 1.1 + 0.22 * Math.sin(time * 0.8), sp.z); ship.rotation.set(0.035 * Math.sin(time * 0.62), Math.atan2(-sd.z, sd.x), 0.02 * Math.sin(time * 0.8 + 1));
   });
-  SU.features.scenery = { erupt, lavaMat, ribbon, puffs, groups, castle: CASTLE, ship, balloons: BL, volcano: { x: VX, z: VZ, top: VTOP }, rockMat, faced, tex, flows };
+  SU.features.scenery = { erupt, lavaMat, ribbon, puffs, groups, castle: CASTLE, balloons: BL, volcano: { x: VX, z: VZ, top: VTOP }, rockMat, faced, tex, flows };
 }
